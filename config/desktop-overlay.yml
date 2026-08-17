@@ -1,0 +1,35 @@
+# Desktop capability overlay for the dsh web profile.
+#
+# Apply with:
+#   dsh --profile web --patch <this-file> --port 0
+#
+# Requires:
+#   - @dsh-desktop/desktop installed into the web profile's node_modules
+#     (the desktop shell does this automatically on first run; manually:
+#     `dsh plugin --profile web add <plugins/desktop>`)
+#   - DSH_DESKTOP_BRIDGE_HOST and DSH_DESKTOP_BRIDGE_PORT set by the desktop
+#     shell. Composing this overlay without them fails loud at load.
+#
+# The overlay is a patch layer: it only inserts rows, never modifies shipped
+# web rows, so the official web profile stays untouched when the shell is not
+# used.
+
+- insert:
+    - id: desktop-bridge
+      name: '@dsh-desktop/desktop/bridge'
+      config:
+        host: !!js process.env.DSH_DESKTOP_BRIDGE_HOST ?? '127.0.0.1'
+        port: !!js Number(process.env.DSH_DESKTOP_BRIDGE_PORT)
+
+    # `inject` waits for the bridge's `desktop` service before composing the
+    # consumer, mirroring the web bundle's row-level service wiring.
+    - id: desktop-notify
+      name: '@dsh-desktop/desktop/notify'
+      inject: [desktop]
+
+    # DeepSeek balance in the sidebar footer: registers the same-origin
+    # /api/dsh-desktop/balance route and injects the polling widget script
+    # into the index. Composed only once the official webserver is up.
+    - id: desktop-usage
+      name: '@dsh-desktop/desktop/usage'
+      inject: [webServer]

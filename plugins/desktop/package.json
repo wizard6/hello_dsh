@@ -1,0 +1,28 @@
+{
+  "name": "@dsh-desktop/desktop",
+  "version": "0.1.0",
+  "description": "Desktop capability for DeepSeek Harness: the desktop service seam, an Electron-shell bridge provider, and a turn-completion notification consumer. Plain ESM, zero runtime dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/seam.js",
+    "./seam": "./src/seam.js",
+    "./bridge": "./src/bridge.js",
+    "./notify": "./src/notify.js",
+    "./usage": "./src/usage.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "deepseek",
+    "dsh",
+    "cordis",
+    "desktop",
+    "plugin"
+  ]
+}

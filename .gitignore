@@ -1,0 +1,15 @@
+node_modules/
+dist/
+release/
+assets/icon.png
+*.log
+.DS_Store
+.smoke/
+.electron-cache/
+.npm-cache/
+.pnpm-store/
+package-lock.json
+
+# Machine-local harness checkout path
+config/launch.json
+
