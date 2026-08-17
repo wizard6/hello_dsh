@@ -110,7 +110,7 @@ const TITLEBAR_CSS = `
 #${BAR_ID} .dsh-tb-btn svg {
   display: block;
 }
-#${BAR_ID} .icon-restore {
+#${BAR_ID} .dsh-tb-btn .icon-restore {
   display: none;
 }
 #${BAR_ID}[data-maximized='true'] .icon-max {
@@ -127,26 +127,23 @@ body {
 }
 `
 
-/** Brand mark: rounded tile with the DeepSeek gradient and a wave glyph. */
+/** Brand mark: matches the app icon (assets/icon.png) — dark rounded tile
+ * with the blue accent bar and a terminal prompt glyph. */
 const BRAND_SVG = `
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-  <defs>
-    <linearGradient id="dsh-tb-grad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#4d6bfe"/>
-      <stop offset="1" stop-color="#8a5cff"/>
-    </linearGradient>
-  </defs>
-  <rect width="24" height="24" rx="6" fill="url(#dsh-tb-grad)"/>
-  <path d="M5 14.5c2.2-3.2 4.4 3 7 0s4.8-3 7 0" stroke="#ffffff" stroke-width="2.2"
-    stroke-linecap="round" fill="none"/>
+<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+  <rect x="1" y="1" width="16" height="16" rx="3.5" fill="#101830"/>
+  <rect x="1" y="1" width="16" height="2" rx="1" fill="#4d82ff"/>
+  <path d="M6 6.25L8.75 8.5L6 10.75" stroke="#d6e1f5" stroke-width="1.1"
+    stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M6 11.75h6.5" stroke="#d6e1f5" stroke-width="1.1" stroke-linecap="round"/>
 </svg>
 `
 
 const ICON_MINIMIZE = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>'
 
-const ICON_MAXIMIZE = '<svg class="icon-max" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1" stroke="currentColor" stroke-width="1"/></svg>'
+const ICON_MAXIMIZE = '<svg class="icon-max" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="2.25" y="2.25" width="9.5" height="9.5" rx="1.75" stroke="currentColor" stroke-width="1.25"/></svg>'
 
-const ICON_RESTORE = '<svg class="icon-restore" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><rect x="2.5" y="4.5" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1"/><path d="M4.5 4.5V3.5A1 1 0 0 1 5.5 2.5H9.5A1 1 0 0 1 10.5 3.5V7.5A1 1 0 0 1 9.5 8.5" stroke="currentColor" stroke-width="1" fill="none"/></svg>'
+const ICON_RESTORE = '<svg class="icon-restore" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="2.5" y="4.5" width="7.5" height="7.5" rx="1.5" stroke="currentColor" stroke-width="1.25"/><path d="M4.5 4.5V3.5A1.25 1.25 0 0 1 5.75 2.25H10A1.25 1.25 0 0 1 11.25 3.5V7.75A1.25 1.25 0 0 1 10 9" stroke="currentColor" stroke-width="1.25" fill="none"/></svg>'
 
 const ICON_CLOSE = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>'
 
@@ -192,9 +189,8 @@ function install() {
   ipcRenderer.on('window-maximized', (_event, maximized) => {
     bar.dataset.maximized = maximized ? 'true' : 'false'
   })
-  ipcRenderer.on('window-fullscreen', (_event, fullscreen) => {
-    bar.style.display = fullscreen ? 'none' : ''
-  })
+  // The title bar stays visible in full screen: the window controls
+  // (minimize / maximize / close) must remain usable there.
 
   // Keep the bar in sync when the web UI flips its dark-palette attribute.
   const observer = new MutationObserver(() => {

@@ -48,8 +48,8 @@ function handleWindowControl(event: Electron.IpcMainEvent, action: string): void
       win.minimize()
       break
     case 'maximize':
-      if (win.isMaximized()) win.unmaximize()
-      else win.maximize()
+      // The maximize button toggles full screen (taskbar stays available).
+      toggleFullscreen(win)
       break
     case 'close':
       // The shell's close-to-tray policy lives in the window's 'close' event.
@@ -86,6 +86,9 @@ let quitting = false
 // preventDefault and abort the quit), while the before-quit teardown must
 // still run (stop dsh host, close bridge) before app.exit relaunches.
 let restarting = false
+// Full-screen mode toggled by the maximize button or F11 (plain full screen,
+// not kiosk — the Windows taskbar stays available). Escape exits it.
+let fullscreen = false
 let dshUrl: string | null = null
 
 const log = (message: string): void => {
@@ -97,6 +100,20 @@ function showWindow(): void {
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
+}
+
+/**
+ * Toggle plain full-screen mode. Unlike kiosk, the Windows taskbar stays
+ * reachable (it reappears at the screen edge); the injected title bar stays
+ * visible so the window controls remain usable. Escape, F11, the maximize
+ * button, and the tray menu all toggle it.
+ * @param win - the window to toggle (defaults to the main window).
+ */
+function toggleFullscreen(win: BrowserWindow | null = mainWindow): void {
+  if (!win || win.isDestroyed()) return
+  fullscreen = !win.isFullScreen()
+  win.setFullScreen(fullscreen)
+  log(fullscreen ? 'fullscreen enabled' : 'fullscreen disabled')
 }
 
 function openInBrowser(): void {
@@ -174,6 +191,19 @@ function createMainWindow(): BrowserWindow {
   win.on('leave-full-screen', () => {
     if (!win.isDestroyed()) win.webContents.send('window-fullscreen', false)
   })
+  // Full-screen shortcuts: F11 toggles it, Escape exits it. Both are
+  // handled here so the toggle works even when the injected title bar (and
+  // its buttons) is hidden by full-screen mode.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    if (input.key === 'F11') {
+      toggleFullscreen(win)
+      event.preventDefault()
+    } else if (input.key === 'Escape' && win.isFullScreen()) {
+      toggleFullscreen(win)
+      event.preventDefault()
+    }
+  })
   // Show a local splash while the dsh host boots (progress + spinner).
   win.loadURL(splashDataUrl())
 
@@ -238,6 +268,7 @@ async function main(): Promise<void> {
     tray = createTray(iconPath, {
       onShow: showWindow,
       onOpenInBrowser: openInBrowser,
+      onToggleFullscreen: () => toggleFullscreen(),
       onRestart: restartApp,
       onQuit: () => app.quit(),
     })

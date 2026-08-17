@@ -11,6 +11,7 @@ import fs from 'node:fs'
 export interface TrayActions {
   onShow: () => void
   onOpenInBrowser: () => void
+  onToggleFullscreen: () => void
   onRestart: () => void
   onQuit: () => void
 }
@@ -24,6 +25,8 @@ export function createTray(iconPath: string, actions: TrayActions): Tray {
     Menu.buildFromTemplate([
       { label: '显示主窗口', click: actions.onShow },
       { label: '在浏览器中打开', click: actions.onOpenInBrowser },
+      { type: 'separator' },
+      { label: '全屏  F11', click: actions.onToggleFullscreen },
       { type: 'separator' },
       { label: '重启', click: actions.onRestart },
       { label: '退出', click: actions.onQuit },
