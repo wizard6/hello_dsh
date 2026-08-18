@@ -32,9 +32,54 @@ export function webProfileDir(home = resolveDshHome()): string {
   return path.join(home, 'profiles', 'web')
 }
 
-/** Whether the desktop plugin package is already installed in the web profile. */
-export function desktopPluginInstalled(home = resolveDshHome()): boolean {
-  return fs.existsSync(path.join(webProfileDir(home), 'node_modules', '@dsh-desktop', 'desktop'))
+/**
+ * Read the bundled plugin package version from its manifest. The version is the
+ * reinstall signal: the shell reinstalls the desktop plugin family whenever the
+ * bundled manifest version differs from the installed one, so a plugin change
+ * (new consumers, exports) reaches the profile without manual cleanup.
+ * @param pluginDir - the bundled plugin package directory.
+ * @returns the manifest version, or an empty string when unreadable.
+ */
+export function bundledPluginVersion(pluginDir: string): string {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'), 'utf8'))
+    return typeof manifest?.version === 'string' ? manifest.version : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Whether the desktop plugin package is installed in the web profile at the
+ * bundled version, or already linked to the bundled directory (a live
+ * junction / symlink — common on this machine — is always current).
+ * @param home - the harness home directory.
+ * @param bundledVersion - the bundled manifest version to match.
+ * @param pluginDir - bundled plugin directory; when it realpath-equals the
+ *   installed package, a version string mismatch must not force a reinstall.
+ * @returns true when the installed package exists and is current.
+ */
+export function desktopPluginInstalled(
+  home = resolveDshHome(),
+  bundledVersion = '',
+  pluginDir?: string,
+): boolean {
+  const installedDir = path.join(webProfileDir(home), 'node_modules', '@dsh-desktop', 'desktop')
+  const installed = path.join(installedDir, 'package.json')
+  if (!fs.existsSync(installed)) return false
+  if (pluginDir !== undefined) {
+    try {
+      if (fs.realpathSync(installedDir) === fs.realpathSync(pluginDir)) return true
+    } catch {
+      // Broken link — fall through to the version check / reinstall.
+    }
+  }
+  try {
+    const manifest = JSON.parse(fs.readFileSync(installed, 'utf8'))
+    return typeof manifest?.version === 'string' && manifest.version === bundledVersion
+  } catch {
+    return false
+  }
 }
 
 export interface EnsurePluginOptions {
@@ -47,8 +92,10 @@ export interface EnsurePluginOptions {
 }
 
 /**
- * Install the desktop plugin package into the web profile if missing.
- * Idempotent; resolves when the plugin is present (already or just installed).
+ * Install the desktop plugin package into the web profile when missing or
+ * outdated (bundled version differs from the installed one).
+ * Idempotent; resolves when the plugin is present at the current version
+ * (already or just installed).
  *
  * Primary path is the official `dsh plugin --profile web add <dir>` (forwards
  * to pnpm inside the profile, initializing it on first use). When that fails
@@ -57,7 +104,8 @@ export interface EnsurePluginOptions {
  * the Loader (bare names resolve from the profile's node_modules either way).
  */
 export async function ensureDesktopPlugin(options: EnsurePluginOptions): Promise<void> {
-  if (desktopPluginInstalled()) return
+  const bundledVersion = bundledPluginVersion(options.pluginDir)
+  if (desktopPluginInstalled(undefined, bundledVersion, options.pluginDir)) return
   options.log(`installing desktop plugin into web profile: ${options.pluginDir}`)
   const profile = webProfileDir()
   const addArgs = [...options.launcherArgs, 'plugin', '--profile', 'web', 'add', options.pluginDir]
@@ -78,10 +126,20 @@ export async function ensureDesktopPlugin(options: EnsurePluginOptions): Promise
     ...options,
     cwd: profile,
   }, (line) => options.log(line))
-  if (npmCode !== 0) {
-    throw new Error(`failed to install desktop plugin (pnpm exit ${String(pnpmCode)}, npm exit ${String(npmCode)})`)
+  if (npmCode === 0) {
+    options.log('desktop plugin installed (npm fallback)')
+    return
   }
-  options.log('desktop plugin installed (npm fallback)')
+  // A live junction from a previous install is enough to boot. Do not abort
+  // the shell because pnpm/npm could not rewrite a locked Windows reparse point.
+  if (desktopPluginInstalled(undefined, bundledVersion, options.pluginDir)
+    || fs.existsSync(path.join(profile, 'node_modules', '@dsh-desktop', 'desktop', 'package.json'))) {
+    options.log(
+      `desktop plugin already present; ignoring installer failure (pnpm exit ${String(pnpmCode)}, npm exit ${String(npmCode)})`,
+    )
+    return
+  }
+  throw new Error(`failed to install desktop plugin (pnpm exit ${String(pnpmCode)}, npm exit ${String(npmCode)})`)
 }
 
 /** Run a child and resolve its exit code, streaming its stdout through the log. */

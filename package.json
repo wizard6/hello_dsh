@@ -8,7 +8,7 @@
   "type": "module",
   "main": "dist/main/index.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/copy-preload.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/copy-preload.mjs && node scripts/build-toolbox-page.mjs && node scripts/copy-renderer.mjs",
     "start": "npm run build && electron .",
     "dev": "node scripts/dev.mjs",
     "test": "node --test \"plugins/desktop/tests/*.spec.mjs\"",

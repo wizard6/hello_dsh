@@ -1,6 +1,6 @@
 {
   "name": "@dsh-desktop/desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Desktop capability for DeepSeek Harness: the desktop service seam, an Electron-shell bridge provider, and a turn-completion notification consumer. Plain ESM, zero runtime dependencies.",
   "license": "MIT",
   "type": "module",
@@ -10,6 +10,7 @@
     "./bridge": "./src/bridge.js",
     "./notify": "./src/notify.js",
     "./usage": "./src/usage.js",
+    "./toolbox": "./src/toolbox.js",
     "./package.json": "./package.json"
   },
   "files": [

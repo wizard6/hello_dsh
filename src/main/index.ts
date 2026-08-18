@@ -15,7 +15,7 @@
  * CLI surface.
  * @module dsh-desktop/main
  */
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,8 +23,10 @@ import { createBridgeServer, type BridgeFrame } from './bridge-server.js'
 import { resolveDshCommand } from './dsh-command.js'
 import { showNotification } from './notifications.js'
 import { ensureDesktopPlugin } from './profile.js'
+import { resolveShellTheme, resolveSettingsPath, type ShellThemeMode } from './shell-theme.js'
 import { setSplashStatus, splashDataUrl } from './splash.js'
 import { DshSupervisor } from './supervisor.js'
+import { createToolboxWindowController } from './toolbox-window.js'
 import { createTray } from './tray.js'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -32,6 +34,7 @@ const iconPath = resolveResource('assets/icon.png')
 // The frameless title bar is injected by this preload (CommonJS: sandboxed
 // preloads cannot be ESM). It ships next to the compiled main process.
 const preloadPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'preload.cjs')
+const toolboxPreloadPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'preload-toolbox.cjs')
 
 /**
  * Handle the window-control channel from the injected title bar. The target
@@ -77,6 +80,7 @@ const pluginDir = resolveResource('plugins/desktop')
 const closeToTray = process.env.DSH_DESKTOP_CLOSE_TO_TRAY !== '0'
 
 let mainWindow: BrowserWindow | null = null
+let toolboxWindow: ReturnType<typeof createToolboxWindowController> | null = null
 let tray: ReturnType<typeof createTray> | null = null
 let supervisor: DshSupervisor | null = null
 let bridge: Awaited<ReturnType<typeof createBridgeServer>> | null = null
@@ -90,9 +94,63 @@ let restarting = false
 // not kiosk — the Windows taskbar stays available). Escape exits it.
 let fullscreen = false
 let dshUrl: string | null = null
+/** Latest Host/OS-resolved shell theme for splash, window canvas, and preload. */
+let shellThemeMode: ShellThemeMode = 'dark'
+let shellBackground = '#0f1115'
 
 const log = (message: string): void => {
   console.log(`[dsh-desktop] ${message}`)
+}
+
+function refreshShellTheme(): void {
+  const snap = resolveShellTheme()
+  shellThemeMode = snap.mode
+  shellBackground = snap.background
+  log(`shell theme: preference=${snap.preference} mode=${snap.mode}`)
+}
+
+function broadcastShellTheme(): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.setBackgroundColor(shellBackground)
+      win.webContents.send('dsh-shell-theme', shellThemeMode)
+    }
+  }
+}
+
+/**
+ * Re-resolve the shell theme when the Host settings document changes while the
+ * app runs. The web UI's Appearance row persists `ui-theme.preference` to
+ * settings.yaml; without this watcher the shell (and the docked toolbox window)
+ * would keep the startup theme until the OS theme flips — e.g. a web UI forced
+ * to light while the OS stays dark leaves the toolbox with dark cards.
+ * Watches the parent directory because the settings provider writes atomically
+ * (temp file + rename), which a file-path watcher can miss on Windows.
+ */
+function watchThemeSettings(): void {
+  const settingsPath = resolveSettingsPath()
+  const dir = path.dirname(settingsPath)
+  const base = path.basename(settingsPath)
+  let timer: NodeJS.Timeout | null = null
+  const apply = (): void => {
+    const before = shellThemeMode
+    refreshShellTheme()
+    if (before !== shellThemeMode) broadcastShellTheme()
+  }
+  const schedule = (): void => {
+    if (timer !== null) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      apply()
+    }, 300)
+  }
+  try {
+    fs.watch(dir, (_event, filename) => {
+      if (filename === base || filename === null) schedule()
+    })
+  } catch (error) {
+    log(`settings theme watcher failed: ${String(error)}`)
+  }
 }
 
 function showWindow(): void {
@@ -168,6 +226,11 @@ function createMainWindow(): BrowserWindow {
     // Frameless: the injected title bar (preload.cjs) owns the window chrome,
     // styled as a frosted-glass bar that follows the web theme.
     frame: false,
+    // Match the Host/OS theme canvas so the first paint is not Electron's
+    // default white (visible as a flash before the data: splash loads).
+    backgroundColor: shellBackground,
+    // Defer show until the first paint is ready; showing an empty HWND flashes white.
+    show: false,
     autoHideMenuBar: true,
     icon: iconPath,
     webPreferences: {
@@ -176,6 +239,9 @@ function createMainWindow(): BrowserWindow {
       sandbox: true,
       preload: preloadPath,
     },
+  })
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) win.show()
   })
   // Keep the injected title bar's maximize/restore glyph in sync.
   const sendMaximized = (): void => {
@@ -205,7 +271,7 @@ function createMainWindow(): BrowserWindow {
     }
   })
   // Show a local splash while the dsh host boots (progress + spinner).
-  win.loadURL(splashDataUrl())
+  win.loadURL(splashDataUrl(shellThemeMode))
 
   // Anything that would open a new window goes to the user's default browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -234,6 +300,13 @@ async function main(): Promise<void> {
   app.on('second-instance', () => showWindow())
 
   await app.whenReady()
+  refreshShellTheme()
+  watchThemeSettings()
+  nativeTheme.on('updated', () => {
+    const before = shellThemeMode
+    refreshShellTheme()
+    if (before !== shellThemeMode) broadcastShellTheme()
+  })
 
   const dsh = resolveDshCommand()
   log(`dsh command: ${dsh.command} ${dsh.args.join(' ')}` + (dsh.cwd ? ` (cwd: ${dsh.cwd})` : ''))
@@ -260,15 +333,80 @@ async function main(): Promise<void> {
   bridge.onMessage(handleBridgeFrame)
 
   ipcMain.on('window-control', handleWindowControl)
+  ipcMain.on('dsh-shell-theme', (event) => {
+    event.returnValue = shellThemeMode
+  })
 
   // Show the splash before the slower host steps so the window is not blank.
   mainWindow = createMainWindow()
+  toolboxWindow = createToolboxWindowController({
+    preloadPath: toolboxPreloadPath,
+    shellBackground: () => shellBackground,
+    iconPath,
+    getMain: () => mainWindow,
+  })
+
+  /** Toolbox API paths the shell may proxy (never arbitrary host URLs). */
+  const TOOLBOX_API_PREFIX = '/api/dsh-desktop/toolbox'
+
+  ipcMain.handle('dsh-toolbox-session-id', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return ''
+    try {
+      const sid = await mainWindow.webContents.executeJavaScript(
+        `(() => {
+          try {
+            const parsed = JSON.parse(localStorage.getItem('dsh.sessions.current') || 'null')
+            return typeof parsed?.sessionId === 'string' ? parsed.sessionId : ''
+          } catch { return '' }
+        })()`,
+        true,
+      )
+      return typeof sid === 'string' ? sid : ''
+    } catch {
+      return ''
+    }
+  })
+
+  ipcMain.handle('dsh-toolbox-request', async (_event, payload: unknown) => {
+    const request = payload && typeof payload === 'object' ? payload as {
+      method?: unknown
+      path?: unknown
+      headers?: unknown
+      body?: unknown
+    } : {}
+    const method = typeof request.method === 'string' ? request.method.toUpperCase() : 'GET'
+    const apiPath = typeof request.path === 'string' ? request.path : ''
+    if (!apiPath.startsWith(TOOLBOX_API_PREFIX)) {
+      return { ok: false, error: `refusing non-toolbox path: ${apiPath || '(empty)'}` }
+    }
+    if (dshUrl === null) {
+      return { ok: false, error: '宿主尚未就绪' }
+    }
+    const url = `${dshUrl.replace(/\/$/, '')}${apiPath}`
+    try {
+      const init: RequestInit = { method }
+      if (request.headers && typeof request.headers === 'object') {
+        init.headers = request.headers as Record<string, string>
+      }
+      if (typeof request.body === 'string') init.body = request.body
+      const response = await net.fetch(url, init)
+      const text = await response.text()
+      try {
+        return JSON.parse(text) as unknown
+      } catch {
+        return { ok: false, error: `非 JSON 响应（HTTP ${String(response.status)}）` }
+      }
+    } catch (error) {
+      return { ok: false, error: String(error) }
+    }
+  })
 
   try {
     tray = createTray(iconPath, {
       onShow: showWindow,
       onOpenInBrowser: openInBrowser,
       onToggleFullscreen: () => toggleFullscreen(),
+      onToggleToolbox: () => toolboxWindow?.toggle(),
       onRestart: restartApp,
       onQuit: () => app.quit(),
     })
@@ -334,17 +472,21 @@ async function main(): Promise<void> {
   })
 
   try {
-    splash(35, '正在启动 DeepSeek Harness…', '正在启动 Harness 宿主（首次可能需要数十秒）')
+    splash(35, '正在启动 DeepSeek Harness…', '正在启动 Harness 宿主')
     const url = await supervisor.start()
     dshUrl = url
     log(`dsh web ready at ${url}`)
     tray?.setToolTip(`DeepSeek Harness Desktop — ${url}`)
     splash(92, '正在启动 DeepSeek Harness…', '宿主已就绪，正在加载界面')
     if (mainWindow) {
+      // Keep the themed canvas while the splash document is replaced by the UI.
+      refreshShellTheme()
+      mainWindow.setBackgroundColor(shellBackground)
       await mainWindow.loadURL(url)
       mainWindow.webContents.session.setPermissionRequestHandler((webContents, permission, callback) => {
         callback(permission === 'notifications' || permission === 'fullscreen')
       })
+      toolboxWindow?.open()
     }
   } catch (error) {
     console.error(`[dsh-desktop] dsh startup failed: ${String(error)}`)

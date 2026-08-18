@@ -33,3 +33,10 @@
     - id: desktop-usage
       name: '@dsh-desktop/desktop/usage'
       inject: [webServer]
+
+    # JSON API for the shell-owned toolbox window. The Electron shell loads a
+    # local HTML page and proxies these routes over IPC — it does not navigate
+    # to a host page (avoids SPA-fallback / cache races on the same pathname).
+    - id: desktop-toolbox
+      name: '@dsh-desktop/desktop/toolbox'
+      inject: [webServer, toolbox]

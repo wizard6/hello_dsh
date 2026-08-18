@@ -12,6 +12,7 @@ export interface TrayActions {
   onShow: () => void
   onOpenInBrowser: () => void
   onToggleFullscreen: () => void
+  onToggleToolbox: () => void
   onRestart: () => void
   onQuit: () => void
 }
@@ -25,6 +26,7 @@ export function createTray(iconPath: string, actions: TrayActions): Tray {
     Menu.buildFromTemplate([
       { label: '显示主窗口', click: actions.onShow },
       { label: '在浏览器中打开', click: actions.onOpenInBrowser },
+      { label: '工具箱', click: actions.onToggleToolbox },
       { type: 'separator' },
       { label: '全屏  F11', click: actions.onToggleFullscreen },
       { type: 'separator' },

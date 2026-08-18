@@ -18,4 +18,6 @@ const destDir = path.join(root, 'dist', 'main')
 
 fs.mkdirSync(destDir, { recursive: true })
 fs.copyFileSync(src, path.join(destDir, 'preload.cjs'))
-console.log('preload copied to dist/main/preload.cjs')
+const toolboxSrc = path.join(root, 'src', 'main', 'preload-toolbox.cjs')
+fs.copyFileSync(toolboxSrc, path.join(destDir, 'preload-toolbox.cjs'))
+console.log('preload copied to dist/main/preload.cjs + preload-toolbox.cjs')

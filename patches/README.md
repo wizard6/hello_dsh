@@ -4,8 +4,10 @@
 
 | 子目录 | 用途 |
 |--------|------|
-| `harness-overlay/` | 覆盖写入 sibling `deepseek-harness` 的文件树（路径与上游相同） |
+| `harness-overlay/` | 覆盖写入 sibling `deepseek-harness` 的文件树（路径与上游相同）。含 Windows profile junction、toolbox 命令/脚本库等自有改动 |
 | `web-profile/` | 可选的 web profile 补丁层材料（说明见其 README） |
+
+新增上游尚不存在的路径时：先把文件放进 `harness-overlay/` 对应位置，再 `npm run harness:capture`（脚本只同步 overlay 里已有的相对路径）。
 
 ## 日常流程
 

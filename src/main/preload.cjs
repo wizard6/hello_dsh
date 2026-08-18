@@ -7,13 +7,15 @@
  * window-control buttons. It talks to the main process over IPC:
  *
  *   renderer -> main  'window-control'  ('minimize' | 'maximize' | 'close')
+ *   renderer -> main  'dsh-shell-theme' (sync) — Host/OS-resolved dark|light
  *   main     -> renderer  'window-maximized'   (boolean)
  *   main     -> renderer  'window-fullscreen'  (boolean)
+ *   main     -> renderer  'dsh-shell-theme'    (dark|light) when OS theme flips
  *
- * The title bar follows the dsh web theme: the web UI marks its dark palette
- * with `body[data-ds-dark-theme]` (ui-layout ThemePresenter), and this script
- * mirrors that attribute onto the bar. The splash document has no such marker
- * and is always dark, so it is forced dark.
+ * Theme rules: start from the Host settings preference (same as ui-theme), then
+ * follow `body[data-ds-dark-theme]` once the web UI boots so Appearance changes
+ * stay live. Never default to light merely because the attribute is still
+ * missing — that is what painted a white title-bar flash on dark launches.
  *
  * This file is CommonJS (Electron sandboxed preloads require CJS and cannot be
  * ESM); it ships as `dist/main/preload.cjs` next to the compiled main process.
@@ -27,6 +29,19 @@ const { ipcRenderer, webFrame } = require('electron')
 const BAR_ID = 'dsh-titlebar'
 /** Height in px of the bar; the content CSS reserves the same amount. */
 const BAR_HEIGHT = 40
+
+/** Host/OS theme known before the web UI marks the body (avoids light flash). */
+let shellTheme = (() => {
+  try {
+    const mode = ipcRenderer.sendSync('dsh-shell-theme')
+    return mode === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+})()
+
+/** Whether the web document has applied its boot theme at least once. */
+let webThemeReady = false
 
 /** Injected CSS: frosted-glass bar with a soft gradient, drag region, buttons. */
 const TITLEBAR_CSS = `
@@ -51,12 +66,13 @@ const TITLEBAR_CSS = `
   box-sizing: border-box;
 }
 #${BAR_ID}[data-theme='dark'] {
-  background: linear-gradient(180deg, rgba(32, 36, 44, 0.62), rgba(18, 21, 27, 0.5));
+  /* Near-opaque base so the canvas never shows through as a white strip. */
+  background: linear-gradient(180deg, rgba(28, 32, 40, 0.96), rgba(18, 21, 27, 0.94));
   color: #e8eaed;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 #${BAR_ID}[data-theme='light'] {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(244, 246, 249, 0.6));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(244, 246, 249, 0.94));
   color: #1f2329;
   border-bottom: 1px solid rgba(0, 0, 0, 0.09);
 }
@@ -152,10 +168,37 @@ function isSplash() {
   return location.protocol === 'data:'
 }
 
-/** Resolve the bar theme: dark for the splash, else mirror the web theme. */
+/** Toolbox is the shell-owned local page (file: or data: error fallback). */
+function isToolbox() {
+  if (document.body?.getAttribute('data-dsh-toolbox') === '1') return true
+  const path = location.pathname.replace(/\\/g, '/')
+  return path.endsWith('/toolbox.html') || path.includes('/dsh-desktop/toolbox')
+}
+
+/**
+ * Resolve the bar theme.
+ * Splash / toolbox / pre-boot web: Host settings (shellTheme).
+ * After web boot: body[data-ds-dark-theme] wins.
+ */
 function currentTheme() {
-  if (isSplash()) return 'dark'
-  return document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light'
+  if (isSplash()) {
+    const marked = document.body?.getAttribute('data-dsh-shell-theme')
+    if (marked === 'light' || marked === 'dark') return marked
+    return shellTheme
+  }
+  if (isToolbox()) return shellTheme
+  if (webThemeReady || document.body.hasAttribute('data-ds-dark-theme')) {
+    webThemeReady = true
+    return document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light'
+  }
+  return shellTheme
+}
+
+function applyTheme(bar) {
+  const mode = currentTheme()
+  if (bar) bar.dataset.theme = mode
+  document.documentElement.dataset.dshShellTheme = mode
+  if (document.body) document.body.dataset.dshShellTheme = mode
 }
 
 /** Inject the title bar into the current document; no-op if already present. */
@@ -163,14 +206,21 @@ function install() {
   if (document.getElementById(BAR_ID)) return
   if (!document.body) return
   webFrame.insertCSS(TITLEBAR_CSS)
+  // Paint only the document canvas while the web UI boots. Never force #root —
+  // the React tree owns that layer, and an !important shell color there blanks
+  // the assembled UI (white/washed screen) once plugins load.
+  if (!isSplash()) {
+    const canvas = currentTheme() === 'light' ? '#f4f6f9' : '#0f1115'
+    webFrame.insertCSS(`html, body { background: ${canvas} !important; }`)
+  }
 
   const bar = document.createElement('div')
   bar.id = BAR_ID
-  bar.dataset.theme = currentTheme()
+  applyTheme(bar)
   bar.innerHTML = `
     <div class="dsh-tb-brand">
       ${BRAND_SVG}
-      <span class="dsh-tb-title">DeepSeek Harness</span>
+      <span class="dsh-tb-title">${isToolbox() ? '工具箱' : 'DeepSeek Harness'}</span>
     </div>
     <div class="dsh-tb-controls">
       <button type="button" class="dsh-tb-btn" data-action="minimize" aria-label="最小化">${ICON_MINIMIZE}</button>
@@ -189,18 +239,72 @@ function install() {
   ipcRenderer.on('window-maximized', (_event, maximized) => {
     bar.dataset.maximized = maximized ? 'true' : 'false'
   })
-  // The title bar stays visible in full screen: the window controls
-  // (minimize / maximize / close) must remain usable there.
+  ipcRenderer.on('dsh-shell-theme', (_event, mode) => {
+    if (mode === 'light' || mode === 'dark') {
+      shellTheme = mode
+      applyTheme(bar)
+    }
+  })
 
   // Keep the bar in sync when the web UI flips its dark-palette attribute.
   const observer = new MutationObserver(() => {
-    bar.dataset.theme = currentTheme()
+    webThemeReady = true
+    applyTheme(bar)
   })
   observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+
+  // If the boot script already ran before we observed, pick it up immediately.
+  if (document.body.hasAttribute('data-ds-dark-theme')
+    || document.documentElement.style.colorScheme === 'light'
+    || document.documentElement.style.colorScheme === 'dark') {
+    webThemeReady = true
+    applyTheme(bar)
+  }
+}
+
+/**
+ * The official web kernel paints a second boot page (`HARNESS` + spinner)
+ * after the desktop splash navigates away. Hide that idle page (keep failures
+ * visible) so the user does not see two loaders.
+ */
+function hideOfficialIdleBoot() {
+  if (isSplash()) return
+  const body = document.body
+  if (!body) return
+  if (body.innerText.includes('Failed to load plugins')) return
+  const marks = body.querySelectorAll('div')
+  for (const mark of marks) {
+    if (mark.childElementCount !== 0) continue
+    const label = (mark.textContent || '').trim()
+    if (label !== 'HARNESS') continue
+    const card = mark.parentElement
+    const boot = card?.parentElement
+    if (!card) continue
+    card.style.display = 'none'
+    if (boot && boot !== body) {
+      boot.style.background = 'transparent'
+      boot.style.visibility = 'hidden'
+    }
+    return
+  }
+}
+
+function watchOfficialBoot() {
+  // The toolbox page is shell-owned — never treat it as the official SPA boot
+  // screen, and never hide its body.
+  if (isSplash() || isToolbox()) return
+  hideOfficialIdleBoot()
+  const root = document.getElementById('root') ?? document.body
+  const observer = new MutationObserver(() => hideOfficialIdleBoot())
+  observer.observe(root, { childList: true, subtree: true, characterData: true })
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', install, { once: true })
+  document.addEventListener('DOMContentLoaded', () => {
+    install()
+    watchOfficialBoot()
+  }, { once: true })
 } else {
   install()
+  watchOfficialBoot()
 }
