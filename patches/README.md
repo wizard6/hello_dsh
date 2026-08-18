@@ -1,6 +1,6 @@
 # patches/ — 自有修改（勿直接改官方检出的长期脏状态）
 
-本目录属于 **wizard6/my-dsh**（本仓库）。官方 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 检出应尽量保持干净，便于 `git pull`。
+本目录属于 **wizard6/hello_dsh**（本仓库）。官方 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 检出应尽量保持干净，便于 `git pull`。
 
 | 子目录 | 用途 |
 |--------|------|
@@ -12,7 +12,7 @@
 ```text
 MY_DSH/
   deepseek-harness/   ← 官方 origin，只 pull / 偶尔本地试改
-  dsh-desktop/        ← 本仓库（桌面 + patches），push 到 wizard6/my-dsh
+  dsh-desktop/        ← 本仓库（桌面 + patches），push 到 wizard6/hello_dsh
 ```
 
 1. **更新官方**：`npm run harness:pull`

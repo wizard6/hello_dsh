@@ -1,13 +1,13 @@
-# DeepSeek Harness Desktop（dsh-desktop / my-dsh）
+# DeepSeek Harness Desktop（dsh-desktop / hello_dsh）
 
-远程仓库：[wizard6/my-dsh](https://github.com/wizard6/my-dsh)。本仓库 = **桌面壳 + 自有 patches**；官方 harness 请单独检出，不要把上游 `master` 弄成长期脏树。
+远程仓库：[wizard6/hello_dsh](https://github.com/wizard6/hello_dsh)。本仓库 = **桌面壳 + 自有 patches**；官方 harness 请单独检出，不要把上游 `master` 弄成长期脏树。
 
 ## 推荐目录与双远程
 
 ```text
 MY_DSH/
   deepseek-harness/   # origin → github.com/deepseek-ai/deepseek-harness（只 pull）
-  dsh-desktop/        # origin → github.com/wizard6/my-dsh（本仓库：桌面 + patches/）
+  dsh-desktop/        # origin → github.com/wizard6/hello_dsh（本仓库：桌面 + patches/）
 ```
 
 | 你要做什么 | 命令 / 位置 |
