@@ -1,4 +1,24 @@
-# DeepSeek Harness Desktop（dsh-desktop）
+# DeepSeek Harness Desktop（dsh-desktop / my-dsh）
+
+远程仓库：[wizard6/my-dsh](https://github.com/wizard6/my-dsh)。本仓库 = **桌面壳 + 自有 patches**；官方 harness 请单独检出，不要把上游 `master` 弄成长期脏树。
+
+## 推荐目录与双远程
+
+```text
+MY_DSH/
+  deepseek-harness/   # origin → github.com/deepseek-ai/deepseek-harness（只 pull）
+  dsh-desktop/        # origin → github.com/wizard6/my-dsh（本仓库：桌面 + patches/）
+```
+
+| 你要做什么 | 命令 / 位置 |
+|------------|-------------|
+| 更新官方代码 | 在本仓库：`npm run harness:pull`（ff-only pull + 自动 apply overlay） |
+| 只重新套补丁 | `npm run harness:apply` |
+| 在 harness 试改后写回自有仓 | `npm run harness:capture`，再 `git push` 本仓库 |
+| 推送桌面/补丁 | 本仓库 `git push origin main` |
+| 自有修改存放处 | [`patches/`](patches/README.md)（`harness-overlay/`、`web-profile/`） |
+
+`config/launch.json` 为本机路径，已 gitignore；提交的是 `config/launch.json.example`。
 
 DeepSeek Harness 官方 Web UI 的 **Electron 桌面客户端**：一个极薄的壳，叠加一套
 **遵循"一切皆插件"原则的桌面 capability 插件族**。dsh 官方仓库零改动——壳只通过

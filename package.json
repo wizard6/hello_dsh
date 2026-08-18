@@ -14,7 +14,10 @@
     "test": "node --test \"plugins/desktop/tests/*.spec.mjs\"",
     "pack": "npm run build && electron-builder --dir",
     "package": "npm run build && node scripts/package.mjs",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder",
+    "harness:pull": "node scripts/pull-official-harness.mjs",
+    "harness:apply": "node scripts/apply-harness-patches.mjs",
+    "harness:capture": "node scripts/capture-harness-patches.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

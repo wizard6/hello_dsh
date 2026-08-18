@@ -23,7 +23,20 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const electronDist = path.join(root, 'node_modules', 'electron', 'dist')
 const appName = 'DeepSeek Harness Desktop'
 const exeName = `${appName}.exe`
-const pkgDir = path.join(root, 'release', appName)
+/** Prefer `release/`; if that folder is locked (running exe / Explorer), use `release-new/`. */
+let releaseRoot = path.join(root, 'release')
+try {
+  fs.rmSync(releaseRoot, { recursive: true, force: true })
+} catch (error) {
+  if (error && (error.code === 'EPERM' || error.code === 'EBUSY' || error.code === 'EACCES')) {
+    releaseRoot = path.join(root, 'release-new')
+    console.warn(`release/ is locked (${error.code}); packaging into ${releaseRoot}`)
+    fs.rmSync(releaseRoot, { recursive: true, force: true })
+  } else {
+    throw error
+  }
+}
+const pkgDir = path.join(releaseRoot, appName)
 const resourcesDir = path.join(pkgDir, 'resources')
 
 /** Hard-link a whole tree (same volume; instant; bypasses copy filters). */
@@ -66,9 +79,6 @@ if (!fs.existsSync(path.join(root, 'dist', 'main', 'index.js'))) {
   console.error('compiled shell not found — run npm run build first')
   process.exit(2)
 }
-
-// Clean the whole release dir: it is pure build output.
-fs.rmSync(path.join(root, 'release'), { recursive: true, force: true })
 
 console.log(`packaging into ${pkgDir}`)
 linkTree(electronDist, pkgDir)

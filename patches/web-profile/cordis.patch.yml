@@ -1,0 +1,41 @@
+# Your patch layer for this dsh profile, applied after every bundle layer:
+# a top-level YAML array of loader patch entries (id-targeted config
+# overrides, disables, and insert lists; `!!js` expressions allowed).
+
+# dsh-web-ui 全家桶:仅保留 右侧面板(ui-dsh-aionui-panel)与 SSH(ssh)。
+# 其余功能行全部禁用;要恢复某个功能,删除对应条目或把 disabled 改为 false。
+- id: ui-web-ui-settings
+  disabled: true
+- id: ui-community-plugins
+  disabled: true
+- id: ui-task-board
+  disabled: true
+- id: ui-git-graph
+  disabled: true
+- id: pet
+  disabled: true
+- id: remote-web-ui
+  disabled: true
+- id: live-stats
+  disabled: true
+- id: describe-image
+  disabled: true
+- id: liangshen
+  disabled: true
+- id: ui-skin-center
+  disabled: true
+
+# novel-workbench(小说推演台):静态装配行,见插件仓库 README v13
+- insert:
+    - id: dsh-novel-workbench
+      name: '@dsh-external/dsh-novel-workbench'
+
+# Directory picker UX: disable the native OS chooser backend and mount the
+# in-app browser backend instead (editable path + breadcrumbs + new folder).
+- id: directory-picker
+  disabled: true
+- insert:
+    - id: directory-picker-browse
+      name: '@deepseek-ai/dsh-host-directory-picker-browse'
+    - id: ui-directory-picker-browse
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'

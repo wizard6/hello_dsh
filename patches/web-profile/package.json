@@ -1,0 +1,17 @@
+{
+  "name": "dsh-profile-web",
+  "private": true,
+  "dependencies": {
+    "@dsh-desktop/desktop": "link:C://Users//shado//OneDrive//Desktop//dsh//my-dsh//plugins//desktop",
+    "@linxin666/dsh-web-ui-all": "^0.1.18"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "@linxin666/dsh-web-ui-all"
+      ]
+    }
+  }
+}
