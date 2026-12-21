@@ -1,0 +1,19 @@
+# dsh-context-builder: one host row next to the other base rows.
+# Every value below is optional; omitted fields use the defaults in lib/config.js.
+#
+# scope: whole — each build re-applies the rule to the whole visible surface
+#               node by node (one message stays one message; the system
+#               prompt stays; nothing is merged into one message).
+# scope: blank — replaces the visible conversation with one fixed notice and
+#               NOTHING from earlier in the session: no message, no tool
+#               result, no summary. Switch to it by overriding this row in the
+#               profile patch (id: context-builder, config: { scope: blank }).
+# scope: slot  — the snapshot lives beside the live transcript (no replace).
+# scope: multi — named, independently replaceable slots beside the transcript;
+#                configure them with `slots` (see README).
+- insert:
+    - id: context-builder
+      name: dsh-context-builder
+      config:
+        enabled: true
+        scope: whole

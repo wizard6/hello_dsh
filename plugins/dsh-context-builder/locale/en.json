@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Context builder",
+    "description": "Rebuilds the model-visible context for every human input from pluggable sources and rules. Default whole rebuild: the result replaces every message after the system prompt; a single-slot mode is also available. A right-sidebar panel shows the budget, build history and current snapshot."
+  }
+}
