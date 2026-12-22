@@ -231,7 +231,7 @@ test('body renders the telemetry: budget ring, counts, slot, sections, history, 
     ],
   }
   const rendered = withAllOpen(body.component, { useProjection: (key) => (key === 'contextBuilder' ? state : undefined) })
-  for (const needle of ['CONTEXT BUILDER', '50%', '已构建', '原地替换', '新写入', 'abc123', '第 42 号事件', '已替换旧版', '顶替了第 31 号事件', '600 / 1200 字', '用户 #2', '助手 #1', '120', '480', '关键词打分', '会话记录', '1200', '最多几段', '每段最多几字', '这个面板在说什么？']) {
+  for (const needle of ['CONTEXT BUILDER · v0.2', '50%', '已构建', '原地替换', '新写入', 'abc123', '第 42 号事件', '已替换旧版', '顶替了第 31 号事件', '600 / 1200 字', '用户 #2', '助手 #1', '120', '480', '关键词打分', '会话记录', '1200', '最多几段', '每段最多几字', '这个面板在说什么？']) {
     assert.ok(rendered.includes(needle), `expected "${needle}" in the rendered panel`)
   }
 })
