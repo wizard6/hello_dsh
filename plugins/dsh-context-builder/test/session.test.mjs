@@ -896,6 +896,96 @@ test('whole: a replaced first message still finds its turn below the read window
     'the replacement now sorts after the originally later assistant message')
 })
 
+test('whole: a brand-new session lists its first-turn context before any editable history exists', async () => {
+  const session = newSession()
+  const harness = makeHarness({ scope: 'whole', rule: 'all' })
+  const definition = harness.registered[0]
+  const fold = () => {
+    let state = definition.init(session.header, 0)
+    for (const event of session.snapshotEvents(0, session.seq)) state = definition.apply(state, event)
+    return state
+  }
+
+  session.append('turn/start', { turn: 1 })
+  const human = userMessage('first question')
+  const decision = await harness.listener.fn(
+    { agent: { session, status: 'running' }, messages: [human], turn: 1, step: 1, signal: new AbortController().signal, modelSelection: { provider: 'p', model: 'm' } },
+    async () => ({ kind: 'enter', messages: [human] }),
+  )
+  assert.equal(decision.kind, 'enter')
+  const afterCheck = fold()
+  assert.ok(afterCheck.lastWhole !== null, 'a check record is written even when there is no editable history yet')
+  assert.equal(afterCheck.wholeChecks, 1)
+  assert.deepEqual(afterCheck.lastWhole.messages.map(message => [message.kind, message.status]), [
+    ['incoming', 'incoming'],
+  ], 'the check knows the incoming input, then live events fill in what DSH appends next')
+
+  // The real loop logs the system prompt and the human input after pre-step.
+  const system = llm.createSystemMessage({
+    content: [{ type: 'text', text: 'You are an AI agent.' }],
+    source: { kind: 'system-prompt', sections: [] },
+  })
+  session.append('system/message', { turn: 1, step: 1, message: system }, { surfaceOp: 'append' })
+  for (const message of decision.messages) session.append('user/message', message, { surfaceOp: 'append' })
+  const timed = llm.createUserMessage({
+    content: [{ type: 'text', text: '<system-reminder>\nTime note</system-reminder>' }],
+    source: { kind: 'time-context' },
+  })
+  session.append('user/message', timed, { surfaceOp: 'append' })
+  session.append('assistant/message', assistantMessage('first reply', 1, 1), { surfaceOp: 'append' })
+
+  const live = fold()
+  assert.equal(live.wholeChecks, 1, 'the first turn stays on its single check')
+  assert.deepEqual(live.lastWhole.messages.map(message => [message.kind, message.status, message.turn]), [
+    ['system', 'live', 1],
+    ['incoming', 'incoming', 1],
+    ['note', 'live', 1],
+    ['assistant', 'live', 1],
+  ], 'the system prompt is inserted before the pending incoming row; later messages append in event order')
+  assert.ok(Number.isSafeInteger(live.lastWhole.messages[1].seq), 'the human event supplies the incoming row seq')
+  assert.ok(!session.deriveMessages().some(message => message.source?.kind === 'context-builder'),
+    'the inspection-only first pass writes no context-builder message')
+
+  session.append('turn/start', { turn: 2 })
+  await runStep(session, harness.listener, 'second question', 2, 1)
+  const second = fold()
+  assert.equal(second.wholeChecks, 2)
+  assert.deepEqual(second.lastWhole.messages.map(message => [message.kind, message.status]), [
+    ['system', 'fixed'],
+    ['user', 'kept'],
+    ['note', 'kept'],
+    ['assistant', 'kept'],
+    ['incoming', 'incoming'],
+  ], 'the next regular check classifies every turn-one message normally')
+})
+
+test('whole: a rule selecting nothing records the standing context as kept without rewriting it', async () => {
+  const session = newSessionWithSystemPrompt()
+  const harness = makeHarness({ scope: 'whole', rule: 'select-none' })
+  harness.provided.contextBuilder.registerRule('select-none', { select: () => [] })
+  seedHistory(session)
+  const before = [...session.surface.nodes]
+  const definition = harness.registered[0]
+  const fold = () => {
+    let state = definition.init(session.header, 0)
+    for (const event of session.snapshotEvents(0, session.seq)) state = definition.apply(state, event)
+    return state
+  }
+
+  await runStep(session, harness.listener, 'unmatched question', 1, 1)
+  const state = fold()
+  assert.equal(state.wholeChecks, 2, 'the pass is still recorded (the seeded legacy input counts as an earlier pass)')
+  assert.equal(state.wholeRewrites, 0)
+  assert.deepEqual(state.lastWhole.messages.map(message => [message.kind, message.status]), [
+    ['system', 'fixed'],
+    ['user', 'kept'],
+    ['assistant', 'kept'],
+    ['incoming', 'incoming'],
+  ])
+  assert.deepEqual(session.surface.nodes.slice(0, before.length), before, 'no standing node was rewritten')
+  assert.ok(!state.lastWhole.messages.some(message => message.status === 'omitted'))
+})
+
 test('whole: mid-turn assistant and tool messages appear live without another whole check', async () => {
   const session = newSessionWithSystemPrompt()
   const harness = makeHarness({ scope: 'whole', rule: 'all' })
@@ -1192,7 +1282,7 @@ test('whole: a legacy merged whole snapshot is preserved instead of being delete
   const seqBefore = session.seq
   await runStep(session, harness.listener, 'new input after upgrade')
 
-  assert.equal(session.seq, seqBefore + 1, 'the upgrade does not guess a destructive recovery')
+  assert.equal(session.seq, seqBefore + 2, 'only the check record and the human input are added; the upgrade does not guess a destructive recovery')
   const after = session.deriveMessages()
   assert.deepEqual(after.map(message => message.role), ['system', 'user', 'user'])
   assert.equal(after[1].source.kind, 'context-builder')

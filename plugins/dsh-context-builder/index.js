@@ -253,15 +253,19 @@ export function apply(ctx, rawConfig) {
         warn(`context-builder: whole rebuild failed: ${error instanceof Error ? error.message : String(error)}`)
         return decision
       }
-      if (builtWhole === null) return decision
-
       // `planWhole` compares every current message with the rule's per-message
       // text. Identity messages stay untouched; changed ones are replaced alone,
       // keeping their role. Older slots / lanes are not conversation material
-      // and are retired in the same pass.
+      // and are retired in the same pass. When the rule selects nothing (for
+      // example the first turn of a fresh session has only the system prompt),
+      // still take an inspection-only pass so the panel receives the check
+      // record for system + incoming input without rewriting any message.
+      const emptySelection = builtWhole === null
       let plan
       try {
-        plan = await planWhole({ session, built: builtWhole, config, turn })
+        plan = emptySelection
+          ? await planWhole({ session, built: { digest: '', pieces: [] }, config, turn, inspectOnly: true })
+          : await planWhole({ session, built: builtWhole, config, turn })
       } catch (error) {
         warn(`context-builder: cannot plan the whole rebuild: ${error instanceof Error ? error.message : String(error)}`)
         return decision
@@ -277,7 +281,7 @@ export function apply(ctx, rawConfig) {
             version: 2,
             scope: 'whole',
             rule: config.rule,
-            digest: builtWhole.digest,
+            digest: emptySelection ? '' : builtWhole.digest,
             rewritten: plan.rewritten,
             kept: plan.kept,
             omitted: plan.omitted,

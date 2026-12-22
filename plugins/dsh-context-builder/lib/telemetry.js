@@ -133,6 +133,16 @@ function appendWholeRow(state, whole, row) {
   return { ...state, lastWhole: { ...whole, messages: [...whole.messages, ...messages] } }
 }
 
+function appendWholeRowBeforeIncoming(state, whole, row) {
+  const messages = wholeMessages([row])
+  if (messages.length === 0) return state
+  const next = whole.messages.slice()
+  const pending = next.findIndex(item => item?.kind === 'incoming' && !Number.isSafeInteger(item.seq))
+  if (pending >= 0) next.splice(pending, 0, ...messages)
+  else next.push(...messages)
+  return { ...state, lastWhole: { ...whole, messages: next } }
+}
+
 /**
  * The check record is written at the start of a human turn. Assistant
  * messages, tool results and runtime injections produced after that are still
@@ -184,7 +194,10 @@ function withLiveWholeMessage(state, event) {
   }
   if (event.type === 'system/message' || event.type === 'developer/message') {
     const role = event.type === 'system/message' ? 'system' : 'developer'
-    return appendWholeRow(state, whole, liveWholeRow(event, role, role, event.data?.message?.content, turn))
+    // The system prompt is appended right after the pre-step check on a fresh
+    // session, before the human message event. Keep it ahead of the pending
+    // incoming row so the list stays in model-visible order.
+    return appendWholeRowBeforeIncoming(state, whole, liveWholeRow(event, role, role, event.data?.message?.content, turn))
   }
   return state
 }

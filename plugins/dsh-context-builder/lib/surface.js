@@ -277,9 +277,9 @@ function passiveMessageSummary(event, turn) {
 
 /**
  * Plan the writes for one whole rebuild.
- * @param {{ session: object, built: { digest: string, pieces: { seq?: number, text: string }[] }, config: object }} input
+ * @param {{ session: object, built: { digest: string, pieces: { seq?: number, text: string }[] }, config: object, turn?: number, inspectOnly?: boolean }} input
  */
-export async function planWhole({ session, built, config, turn: currentTurn }) {
+export async function planWhole({ session, built, config, turn: currentTurn, inspectOnly = false }) {
   const { nodes: readSeqs, events } = await readSurfaceWindow(session, { maxNodes: Infinity })
   const bySeq = new Map()
   for (const piece of Array.isArray(built.pieces) ? built.pieces : []) {
@@ -388,6 +388,7 @@ export async function planWhole({ session, built, config, turn: currentTurn }) {
       continue
     }
     if (target.kind === 'stale') {
+      if (inspectOnly) continue
       replacements.push(retiredSnapshot(seq, meta))
       counts.retired += 1
       continue
@@ -397,6 +398,19 @@ export async function planWhole({ session, built, config, turn: currentTurn }) {
     let text
     let status
     if (pieces === undefined || pieces.length === 0) {
+      if (inspectOnly) {
+        // No selection was produced for this input. The standing surface is
+        // still the context the model sees, so report it as kept without
+        // rewriting (the first turn of a brand-new session has no editable
+        // history yet but still needs a check record for system + input).
+        counts.kept += 1
+        const kind = target.role === 'user'
+          ? (target.message?.source?.kind === 'user' ? 'user' : 'note')
+          : target.role
+        const preserved = target.restore === true ? displayText(event.data?.content) : target.text
+        messages.push(messageSummary(seq, target.role, kind, 'kept', preserved, turnOfEvent(event)))
+        continue
+      }
       text = OMITTED_TEXT
       status = 'omitted'
       counts.omitted += 1
