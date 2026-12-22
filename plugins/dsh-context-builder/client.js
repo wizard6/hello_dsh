@@ -82,13 +82,18 @@ window.__ModuleLoader__.load({
       'whole.hint.rewritten': '整场重建只替换需要改写的消息，其余消息保持不动。每条被改写的消息仍是原来的角色，留在原来的位置。',
       'whole.messages.title': '模型看到的全部消息',
       'whole.messages.count': '{n} 条消息',
-      'whole.messages.hint': '按轮次分组，实时列出模型在当前上下文中能看到的每条消息：正文按 Markdown、代码块与 JSON 渲染；本轮调用中新产生的助手消息、工具结果和运行时注入会直接出现在所属轮次里，不用等下一次输入。不同颜色区分消息类型，可再按类型和处理状态筛选。预览只显示开头一段，完整内容仍在模型上下文里。',
+      'whole.messages.hint': '按轮次分组，实时列出模型在当前上下文中能看到的每条消息：正文按 Markdown、代码块与 JSON 渲染；本轮调用中新产生的助手消息、工具结果和运行时注入会直接出现在所属轮次里，不用等下一次输入。不同颜色区分消息类型，可再按类型和处理状态筛选。卡片先显示开头预览，被截断的正文可点「展开全文」从宿主读取完整原文。',
       'whole.messages.legacy': '这条检查记录来自旧版本，没有消息明细；下一次发消息后会列出全部消息。',
       'whole.messages.turn': '第 {n} 轮',
       'whole.messages.turn.other': '其他消息',
       'whole.messages.expand': '展开这一轮',
       'whole.messages.collapse': '收起这一轮',
       'whole.messages.chars': '{n} 字',
+      'whole.messages.full.expand': '展开全文（共 {n} 字）',
+      'whole.messages.full.collapse': '收起全文',
+      'whole.messages.full.loading': '正在加载全文…',
+      'whole.messages.full.error': '加载全文失败',
+      'whole.messages.full.retry': '重试',
       'whole.messages.filter': '筛选消息',
       'whole.messages.filter.type': '类型',
       'whole.messages.filter.status': '状态',
@@ -252,13 +257,18 @@ window.__ModuleLoader__.load({
       'whole.hint.rewritten': 'The whole rebuild replaces only the messages whose text needs to change. Every rewritten message keeps its original role and position.',
       'whole.messages.title': 'Every message the model saw',
       'whole.messages.count': '{n} messages',
-      'whole.messages.hint': 'Message cards grouped by turn, updating live with every message the model can see. Bodies render Markdown, code blocks and JSON; assistant messages, tool results and runtime injections produced during this turn appear in its group without waiting for the next input. Each type has its own colour; filter further by type and by what the strategy did to it. Previews show only the opening part; the full text stays in the model context.',
+      'whole.messages.hint': 'Message cards grouped by turn, updating live with every message the model can see. Bodies render Markdown, code blocks and JSON; assistant messages, tool results and runtime injections produced during this turn appear in its group without waiting for the next input. Each type has its own colour; filter further by type and by what the strategy did to it. Cards show a short preview first; truncated text can load its complete original from the host with “Show full text”.',
       'whole.messages.legacy': 'This check record came from an older version and has no message details; the next message will show the full list.',
       'whole.messages.turn': 'Turn {n}',
       'whole.messages.turn.other': 'Other messages',
       'whole.messages.expand': 'Expand this turn',
       'whole.messages.collapse': 'Collapse this turn',
       'whole.messages.chars': '{n} chars',
+      'whole.messages.full.expand': 'Show full text ({n} chars)',
+      'whole.messages.full.collapse': 'Collapse full text',
+      'whole.messages.full.loading': 'Loading full text…',
+      'whole.messages.full.error': 'Could not load the full text',
+      'whole.messages.full.retry': 'Retry',
       'whole.messages.filter': 'Filter messages',
       'whole.messages.filter.type': 'Type',
       'whole.messages.filter.status': 'Status',
@@ -553,6 +563,19 @@ window.__ModuleLoader__.load({
 .cb-md-token.cb-json-string{color:color-mix(in srgb,#42d7a0 70%,var(--dsw-alias-label-primary))}
 .cb-md-token.cb-json-number{color:color-mix(in srgb,#f6b94a 76%,var(--dsw-alias-label-primary))}
 .cb-md-token.cb-json-literal{color:color-mix(in srgb,#b69cff 78%,var(--dsw-alias-label-primary))}
+.cb-msg-foot{grid-column:2;display:flex;align-items:center;justify-content:flex-end;min-width:0}
+.cb-msg-fullbtn{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:1px 8px;border-radius:6px;
+  border:1px solid var(--cb-line);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:10px;
+  line-height:18px;cursor:pointer}
+.cb-msg-fullbtn:hover:not(:disabled){border-color:var(--cb-type,var(--cb-accent));color:var(--dsw-alias-label-primary)}
+.cb-msg-fullbtn:focus-visible{outline:1px solid var(--cb-accent);outline-offset:2px}
+.cb-msg-fullbtn:disabled{opacity:.55;cursor:default}
+.cb-msg-fullstate{grid-column:2;min-width:0;font-size:10px;line-height:1.5;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+.cb-msg-fullstate.is-error{color:var(--dsw-alias-state-error-primary,#e5534b)}
+.cb-msg-retry{display:inline-flex;align-items:center;min-height:24px;margin-left:6px;padding:0 6px;border:1px solid currentColor;border-radius:5px;
+  background:transparent;color:inherit;font:inherit;line-height:18px;cursor:pointer}
+.cb-msg-retry:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
+.cb-msg-retry:focus-visible{outline:1px solid var(--cb-accent);outline-offset:2px}
 .cb-mempty{padding:10px 8px;border:1px dashed var(--cb-line);border-radius:8px;text-align:center;
   font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
 
@@ -1310,16 +1333,35 @@ window.__ModuleLoader__.load({
       return out
     }
 
-    function renderMessageContent(row, keyPrefix) {
+    function renderMessageText(text, keyPrefix) {
+      if (typeof text !== 'string' || text.length === 0) return null
+      if (looksLikeJsonPreview(text)) return renderMessageJson(text, keyPrefix + '-json')
+      const blocks = renderMessageMarkdown(text, keyPrefix + '-md')
+      return blocks.length > 0 ? blocks : text
+    }
+
+    function renderMessageContent(row, keyPrefix, fullText) {
+      if (typeof fullText === 'string') {
+        const loaded = renderMessageText(fullText, keyPrefix + '-full')
+        return loaded === null ? row.text : loaded
+      }
       if (!row.preview) return row.text
-      if (looksLikeJsonPreview(row.text)) return renderMessageJson(row.text, keyPrefix + '-json')
-      const blocks = renderMessageMarkdown(row.text, keyPrefix + '-md')
-      return blocks.length > 0 ? blocks : row.text
+      const preview = renderMessageText(row.text, keyPrefix)
+      return preview === null ? row.text : preview
     }
 
     function WholeMessageCard(props) {
       const row = props.row
       const statusClass = row.statusId.length > 0 ? ' is-' + row.statusId.replace(/[^a-z0-9_-]/gi, '') : ''
+      const canExpand = row.seq !== null && row.preview.length > 0 && row.chars > row.preview.length
+      const expanded = canExpand && props.expanded === true
+      const detail = expanded ? props.detail : null
+      const loadedText = detail !== null && detail !== undefined && detail.phase === 'ready' ? detail.text : undefined
+      const loading = expanded && detail !== null && detail !== undefined && detail.phase === 'loading'
+      const failed = expanded && detail !== null && detail !== undefined && detail.phase === 'error'
+      const buttonLabel = expanded
+        ? (loading ? props.tr('whole.messages.full.loading') : props.tr('whole.messages.full.collapse'))
+        : props.tr('whole.messages.full.expand', { n: row.chars })
       return h('article', {
         className: 'cb-msg',
         'data-kind': row.type,
@@ -1336,7 +1378,23 @@ window.__ModuleLoader__.load({
             h('span', { className: 'cb-msg-chars' }, props.tr('whole.messages.chars', { n: row.chars }))
           )
         ),
-        h('div', { className: 'cb-msg-text' }, renderMessageContent(row, 'msg-' + row.key))
+        h('div', { className: 'cb-msg-text' }, renderMessageContent(row, 'msg-' + row.key, loadedText)),
+        loading ? h('div', { className: 'cb-msg-fullstate', key: 'loading' }, props.tr('whole.messages.full.loading')) : null,
+        failed ? h('div', { className: 'cb-msg-fullstate is-error', key: 'error' },
+          props.tr('whole.messages.full.error') + (detail.error ? '：' + detail.error : ' '),
+          h('button', {
+            type: 'button', className: 'cb-msg-retry',
+            onClick: () => props.onRetryFull(row),
+          }, props.tr('whole.messages.full.retry'))
+        ) : null,
+        canExpand ? h('div', { className: 'cb-msg-foot', key: 'foot' },
+          h('button', {
+            type: 'button', className: 'cb-msg-fullbtn',
+            'aria-expanded': expanded ? 'true' : 'false',
+            disabled: loading,
+            onClick: () => props.onToggleFull(row),
+          }, buttonLabel)
+        ) : null
       )
     }
 
@@ -1358,6 +1416,8 @@ window.__ModuleLoader__.load({
       const [statusFilter, setStatusFilter] = React.useState('all')
       const [collapsed, setCollapsed] = React.useState({})
       const [limit, setLimit] = React.useState(SECTION_BATCH)
+      const [expandedMessages, setExpandedMessages] = React.useState({})
+      const [fullMessages, setFullMessages] = React.useState({})
       const useEffect = typeof React.useEffect === 'function' ? React.useEffect : () => {}
 
       const typeSeen = []
@@ -1432,6 +1492,35 @@ window.__ModuleLoader__.load({
         const key = String(turn)
         setCollapsed(previous => Object.assign({}, previous, { [key]: previous[key] !== true }))
       }
+      const loadFullMessage = (row) => {
+        if (row.seq === null) return
+        setFullMessages(previous => Object.assign({}, previous, { [row.key]: { phase: 'loading' } }))
+        const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+        const requestPath = '/message?sessionId=' + encodeURIComponent(sessionId)
+          + '&seq=' + encodeURIComponent(String(row.seq))
+        controlRequest(requestPath).then((result) => {
+          if (result === null || result === undefined || result.ok !== true || typeof result.text !== 'string') {
+            throw new Error('bad full-message response')
+          }
+          setFullMessages(previous => Object.assign({}, previous, {
+            [row.key]: { phase: 'ready', text: result.text },
+          }))
+        }, (error) => {
+          setFullMessages(previous => Object.assign({}, previous, {
+            [row.key]: { phase: 'error', error: errorText(error) },
+          }))
+        })
+      }
+      const toggleFullMessage = (row) => {
+        if (expandedMessages[row.key] === true) {
+          setExpandedMessages(previous => Object.assign({}, previous, { [row.key]: false }))
+          return
+        }
+        setExpandedMessages(previous => Object.assign({}, previous, { [row.key]: true }))
+        const detail = fullMessages[row.key]
+        if (detail === undefined || detail.phase === 'error') loadFullMessage(row)
+      }
+      const retryFullMessage = (row) => loadFullMessage(row)
 
       const kindChips = [
         h('button', {
@@ -1544,7 +1633,15 @@ window.__ModuleLoader__.load({
           ),
           open
             ? h('div', { className: 'cb-mgroup-body', id: bodyId },
-                groupVisible.map(row => h(WholeMessageCard, { key: row.key, row, tr })))
+                groupVisible.map(row => h(WholeMessageCard, {
+                  key: row.key,
+                  row,
+                  tr,
+                  expanded: expandedMessages[row.key] === true,
+                  detail: fullMessages[row.key],
+                  onToggleFull: toggleFullMessage,
+                  onRetryFull: retryFullMessage,
+                })))
             : null
         ))
       }
@@ -2210,7 +2307,10 @@ window.__ModuleLoader__.load({
           className: 'cb-sections', toggleClass: 'cb-sections-toggle',
         },
           wholeMessages !== null && wholeMessageItems.length > 0
-            ? h(WholeMessageList, { key: wholeMessagesKey, messages: wholeMessageItems, tr, idPrefix: 'whole-' + wholeMessagesKey })
+            ? h(WholeMessageList, {
+                key: wholeMessagesKey, messages: wholeMessageItems, tr, sessionId: props.sessionId,
+                idPrefix: 'whole-' + wholeMessagesKey,
+              })
             : h('div', { className: 'cb-note' }, tr('whole.messages.legacy')),
           h('div', { className: 'cb-hint' }, tr('whole.messages.hint'))
         )

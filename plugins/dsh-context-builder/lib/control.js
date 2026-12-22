@@ -9,6 +9,7 @@
  *
  *   GET  <base>/state                          current settings + limits
  *   POST <base>/config   {"patch": {...}}      validate, persist, reconcile
+ *   GET  <base>/message?sessionId=<id>&seq=<n> full text of one live message
  *
  * Persisting goes through `ctx.configEditor` (the profile patch layer) — never
  * by rewriting a profile file here. Every editable field is ordinary (not
@@ -20,6 +21,7 @@
  */
 
 import { DEFAULTS, SLOT_LIMIT, SLOT_TITLE_MAX, publicConfig, resolveConfig } from './config.js'
+import { displayText } from './surface.js'
 
 export { publicConfig }
 
@@ -212,6 +214,47 @@ export function createControlHandler({ ctx, warn = () => {}, registry }) {
   const sourceIds = () => {
     try { return typeof registry?.sourceIds === 'function' ? registry.sourceIds() : [] } catch { return [] }
   }
+  const agentsOf = () => {
+    try {
+      const agents = typeof ctx?.get === 'function' ? ctx.get('agents') : undefined
+      return agents !== undefined && agents !== null ? agents : ctx?.agents
+    } catch { return undefined }
+  }
+  const fullMessage = async (sessionId, seq) => {
+    if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > 256) {
+      return { status: 400, value: fail('bad-request', 'sessionId is required') }
+    }
+    if (!Number.isSafeInteger(seq) || seq < 0) {
+      return { status: 400, value: fail('bad-request', 'seq must be a non-negative integer') }
+    }
+    let session
+    try {
+      const agents = agentsOf()
+      const agent = agents !== undefined && typeof agents.get === 'function' ? agents.get(sessionId) : undefined
+      session = agent?.session
+    } catch { session = undefined }
+    if (session === undefined || session === null) {
+      return { status: 404, value: fail('not-found', 'session is not live') }
+    }
+    let event
+    try {
+      if (typeof session.eventAt === 'function') event = session.eventAt(seq)
+      if (event === undefined && typeof session.readEvents === 'function') {
+        const page = await session.readEvents(seq, seq + 1)
+        if (Array.isArray(page)) event = page.find(item => item?.seq === seq)
+      }
+    } catch { event = undefined }
+    if (event === undefined || event === null) {
+      return { status: 404, value: fail('not-found', 'message event was not found') }
+    }
+    let content
+    if (event.type === 'user/message') content = event.data?.content
+    else if (event.type === 'assistant/message' || event.type === 'tool/result'
+      || event.type === 'system/message' || event.type === 'developer/message') content = event.data?.message?.content
+    else return { status: 404, value: fail('not-found', 'event is not a message') }
+    const text = displayText(content)
+    return { status: 200, value: { ok: true, version: CONTROL_VERSION, seq, chars: text.length, text } }
+  }
   const entryOf = () => {
     try { return ctx?.fiber?.entry } catch { return undefined }
   }
@@ -310,6 +353,17 @@ export function createControlHandler({ ctx, warn = () => {}, registry }) {
           return
         }
         sendJson(res, 200, await savePatch(body))
+        return
+      }
+      if (sub === '/message' && req.method === 'GET') {
+        const sessionId = url.searchParams.get('sessionId') ?? ''
+        const seqText = url.searchParams.get('seq') ?? ''
+        if (!/^\d+$/u.test(seqText)) {
+          sendJson(res, 400, fail('bad-request', 'seq must be a non-negative integer'))
+          return
+        }
+        const result = await fullMessage(sessionId, Number(seqText))
+        sendJson(res, result.status, result.value)
         return
       }
       sendJson(res, 404, { ok: false, code: 'not-found', message: 'unknown context-builder control endpoint' })

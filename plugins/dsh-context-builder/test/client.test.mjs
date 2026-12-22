@@ -896,6 +896,101 @@ test('whole message list: JSON is pretty-printed and highlighted; fenced code an
   assert.ok(text(cutCode).includes('…'))
 })
 
+test('whole message list: a truncated preview loads its complete text on demand and renders it', async () => {
+  const { registrations } = mount()
+  const body = componentFor(registrations, 'sidebar.right.pane.tab', 'dsh-context-builder')
+  const fullText = '# Full heading\n\n' + 'body '.repeat(60) + '\n\n- item one\n- **FULL-ONLY-END**\n\n```js\nconst x = 1\n```'
+  const preview = fullText.slice(0, 100)
+  const state = wholeMessageState([{
+    seq: 7, role: 'assistant', kind: 'assistant', status: 'kept', turn: 1, chars: fullText.length, preview,
+  }])
+  const props = {
+    sessionId: 'session-test',
+    useProjection: (key) => (key === 'contextBuilder' ? state : undefined),
+  }
+  const calls = []
+  sandboxFetch = async (url, init) => {
+    calls.push({ url, init })
+    return {
+      ok: true, status: 200,
+      text: async () => JSON.stringify({ ok: true, version: 1, seq: 7, chars: fullText.length, text: fullText }),
+    }
+  }
+  withAllOpen(body.component, props)
+  let tree = render(body.component, props)
+  let button = findByClass(tree, 'cb-msg-fullbtn')[0]
+  assert.ok(button, 'a truncated card offers to load the full text')
+  assert.ok(text(button).includes('展开全文'))
+  assert.ok(text(button).includes(String(fullText.length)))
+  assert.ok(!text(tree).includes('FULL-ONLY-END'), 'the preview really does not contain the ending yet')
+
+  button.props.onClick()
+  tree = render(body.component, props)
+  assert.ok(text(tree).includes('正在加载全文…'), 'the card reports loading while the request is in flight')
+  assert.equal(findByClass(tree, 'cb-msg-fullbtn')[0].props.disabled, true)
+  await flush()
+  tree = render(body.component, props)
+  const card = findByClass(tree, 'cb-msg')[0]
+  assert.equal(calls[0].url, '/__context-builder/message?sessionId=session-test&seq=7')
+  assert.equal(calls[0].init.method, 'GET')
+  assert.equal(calls[0].init.credentials, 'same-origin')
+  assert.equal(findByClass(card, 'cb-md-h1').length, 1, 'the complete text is rendered, not shown as a raw preview')
+  assert.ok(findByClass(card, 'cb-md-code')[0], 'the full fenced code block is rendered too')
+  assert.ok(text(card).includes('FULL-ONLY-END'))
+  assert.ok(text(card).includes('const x = 1'))
+  assert.ok(!text(card).includes('正在加载全文…'))
+  button = findByClass(tree, 'cb-msg-fullbtn')[0]
+  assert.equal(button.props['aria-expanded'], 'true')
+  assert.ok(text(button).includes('收起全文'))
+
+  // Collapse returns to the preview and expanding again uses the cached full text.
+  button.props.onClick()
+  tree = render(body.component, props)
+  assert.ok(!text(tree).includes('FULL-ONLY-END'))
+  assert.ok(text(findByClass(tree, 'cb-msg-fullbtn')[0]).includes('展开全文'))
+  findByClass(tree, 'cb-msg-fullbtn')[0].props.onClick()
+  tree = render(body.component, props)
+  assert.ok(text(tree).includes('FULL-ONLY-END'))
+  assert.equal(calls.length, 1, 'the completed text is cached for this row')
+  sandboxFetch = undefined
+})
+
+test('whole message list: a failed full-text request shows the error and can be retried', async () => {
+  const { registrations } = mount()
+  const body = componentFor(registrations, 'sidebar.right.pane.tab', 'dsh-context-builder')
+  const fullText = '完整正文'.repeat(80) + 'ALL-LOADED'
+  const state = wholeMessageState([{
+    seq: 9, role: 'tool', kind: 'tool', status: 'kept', turn: 1, chars: fullText.length, preview: fullText.slice(0, 60),
+  }])
+  const props = {
+    sessionId: 'session-test',
+    useProjection: (key) => (key === 'contextBuilder' ? state : undefined),
+  }
+  let attempt = 0
+  sandboxFetch = async () => {
+    attempt += 1
+    if (attempt === 1) throw new Error('network down')
+    return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, text: fullText }) }
+  }
+  withAllOpen(body.component, props)
+  let tree = render(body.component, props)
+  findByClass(tree, 'cb-msg-fullbtn')[0].props.onClick()
+  await flush()
+  tree = render(body.component, props)
+  assert.ok(text(tree).includes('加载全文失败'))
+  assert.ok(text(tree).includes('network down'))
+  const retry = findByClass(tree, 'cb-msg-retry')[0]
+  assert.ok(retry)
+  assert.ok(text(retry).includes('重试'))
+  retry.props.onClick()
+  await flush()
+  tree = render(body.component, props)
+  assert.ok(text(tree).includes('ALL-LOADED'))
+  assert.equal(findByClass(tree, 'cb-msg-retry').length, 0)
+  assert.equal(attempt, 2)
+  sandboxFetch = undefined
+})
+
 test('blank scope: the panel says blank rebuild and shows the cleared wording', () => {
   const { registrations } = mount()
   const body = componentFor(registrations, 'sidebar.right.pane.tab', 'dsh-context-builder')

@@ -1,4 +1,4 @@
-# dsh-context-builder 0.5.7
+# dsh-context-builder 0.5.8
 
 一个可插拔的**上下文构建器**：每条用户输入进入步骤前，按可扩展的**来源**与**规则**现场构建一份上下文。
 右侧栏的「上下文构建器」面板里可以直接切换写入方式、开关总开关、调字数/段数预算，并写回本 profile 的配置。
@@ -157,6 +157,7 @@ system prompt / developer 工具定义          ← 永远不动
 - **本轮实时追加**（0.5.6，`stateVersion: 6`）：检查和整场改写仍只在人类输入时发生，但投影（`lib/telemetry.js` 的 `reduceTelemetry`）会在最后一次整场检查之后随日志事件把本轮新产生的 `assistant/message`、`tool/result`、运行时注入的 `user/message`（如 `time-context`，`kind` 仍归为 `note`）以及 `system` / `developer` 消息追加到 `lastWhole.messages`，`status: 'live'`（中文「本轮新增」），`turn` 优先取事件自带的 `turn`，没有则用当前 `state.turns`。本轮人类输入的 `user/message` 事件只为检查记录里的 `incoming` 行补上 `seq`，不会重复追加；`source.contextBuilder.scope === 'whole'` 的改写副本和 `surfaceOp` 为 replace 的事件不追加。因此本轮助手回复、工具调用与工具结果、后续运行时注入会逐步出现在所属轮次分组里，不用等下一次输入；下一次人类输入的完整检查记录会重置清单并把这些行重新标为 `kept / rewritten / omitted`。这只是投影层观测，不增加整场重建次数，也不改写模型上下文。
 - **消息卡片的显示**（0.5.5）：面板的「模型看到的全部消息」把清单渲染成 Message 格式的卡片：左边线和字首标记 + 角色名按消息类型着色（`system` 紫、`developer` 粉、`user` 蓝、`assistant` 绿、`tool` 琥珀、`note` 青、`incoming` 玫红、`builder` 灰，未知类型有中性回退色），头部还有状态徽标、事件号与字数，正文保持原文换行；`chars` 比 `preview` 长时预览末尾有省略号，提示正文还没显示完。卡片按 `turn` 分到「第 N 轮」组，每轮标题可折叠；旧检查记录没有 `turn` 时按人类输入 / incoming 消息边界回退成 1、2、3… 组。可按「类型」和「状态」两个维度筛选，两个维度取交集，各自的数量按另一个维度的筛选结果联动；显示「显示 x / y 条」、无结果说明和「清除筛选」按钮。类型筛选里的「用户（含本轮）」把历史用户消息和本轮 `incoming` 一起显示，另有「本轮输入」作为只筛当前输入的快捷项。筛选按钮有 24px 的点击高度、`aria-pressed` 和带「类型 / 状态」前缀的可访问名称。列表仍按 12 条一批在动画帧里渐进渲染，组标题的条数是筛选后的完整条数。
 - **正文的内容感知渲染**（0.5.7）：卡片正文不再直接铺原始 Markdown。`assistant` 等文本按安全 Markdown 子集渲染（标题、加粗 / 斜体 / 删除线、行内代码、列表、引用、分隔线、链接），围栏代码块渲染成独立的等宽代码框；形如对象 / 数组的 JSON 预览（`chars` 比 `preview` 长或改写到一半也可）会 pretty-print 并做键 / 字符串 / 数字 / 字面量着色，解析不了的截断 JSON 退回代码框源码。`<system-reminder>`、`<path>` 之类的字面标签只做低对比度 code 样式，**不会**当 HTML 执行；只有 `http(s)` URL 会变成带 `target="_blank" rel="noreferrer noopener"` 的链接。全部节点都是 React 文本 / 元素，没有 `innerHTML`；截断的 Markdown / 代码围栏也能降级显示，不会吞文字。
+- **按需展开全文**（0.5.8）：投影里的 `preview` 仍保持 160 字的紧凑上限，检查记录不复制全文；被截断的卡片（`chars > preview.length` 且有 `seq`）底部出现「展开全文（共 N 字）」。点击后 Panel 调 `GET /__context-builder/message?sessionId=…&seq=…`，Host 从当前 live session 的该消息事件取完整 `displayText` 并返回 `{ ok:true, version:1, seq, chars, text }`；拿到后整条正文按同一套 Markdown / JSON / 代码块渲染器展示，可「收起全文」回到预览，成功结果按行缓存。请求中显示加载态；失败显示错误文字和「重试」。只读取模型可见文本（不含 reasoning 等非文本块），也不改变真实上下文。下一次整场检查/换会话时组件重建，展开状态重置。
 - 写入实现：`lib/surface.js` 的 `wholeTarget()` 把当前节点解释为带角色的目标，`planWhole()` 用 `buildContext()` 返回的 `pieces`（只含当前 seq 的可写文本项）比对 standing text 并生成清单；`lib/writer.js` 的 `writeWhole()` 逐个 `append`。`lib/rules/all.js` 是 `all` 策略。
 - 旧的单槽位逻辑（`findOwnNodes` / `retireStale` / digest 跳过）仍在，`scope: slot` 时用。
 - `scope: multi` 走同一条 `agent/pre-step`，只是把构建委托给 `lib/multi.js`。
@@ -208,7 +209,7 @@ node test/client.test.mjs
 $env:ELECTRON_RUN_AS_NODE='1'; & "C:\Users\shado\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe" test/session.test.mjs
 ```
 
-四个文件目前共 **90** 项：`pure.test.mjs` 21 项（配置、规则、渲染、遥测的纯函数，含本轮实时追加）、`control.test.mjs` 13 项（路由校验、控制处理器、注册）、`client.test.mjs` 24 项（面板渲染、多槽位编辑器、按轮次分组 / 筛选的消息列表、「本轮新增」状态，以及 Markdown / JSON / 代码块的安全内容渲染）、`session.test.mjs` 32 项（对真实 DSH Session 的端到端写入，含多槽位、角色保持、默认全保留恒等、旧快照兼容、逐消息轮次归属与行内实时更新）。
+四个文件目前共 **93** 项：`pure.test.mjs` 21 项（配置、规则、渲染、遥测的纯函数，含本轮实时追加）、`control.test.mjs` 14 项（路由校验、控制处理器、完整消息读取、注册）、`client.test.mjs` 26 项（面板渲染、多槽位编辑器、按轮次分组 / 筛选的消息列表、「本轮新增」状态、Markdown / JSON / 代码块渲染，以及展开全文的加载 / 缓存 / 重试）、`session.test.mjs` 32 项（对真实 DSH Session 的端到端写入，含多槽位、角色保持、默认全保留恒等、旧快照兼容、逐消息轮次归属与行内实时更新）。
 `session.test.mjs` 必须在 DSH 的 Electron 运行时里跑，并依赖已安装的 `@deepseek-ai/dsh-*` 包；其余三个在普通 Node 下即可。`node --test` 在受限环境里可能因无法派生子进程而报 `EPERM`，直接 `node test/<文件>.mjs` 等效。
 
 `test/client.test.mjs` 用桩 React 把 `client.js` 的组件当普通函数调用，覆盖三种投影状态（无投影 / 空槽 / 有数据）、
@@ -286,13 +287,13 @@ Harness Client 包。
 ### 控制路由（Host 半部，`lib/control.js`）
 
 `ctx.inject(['webServer'], …)` 注册 `kind: 'prefix'`、`path: '/__context-builder'` 的路由。**默认 `auth` 规则（required）**：
-只有带着本页面已登录 Cookie 的同源 `fetch` 能到达，未登录请求得到 401；`GET /__context-builder/state` 与
-`POST /__context-builder/config` 两个端点。
+只有带着本页面已登录 Cookie 的同源 `fetch` 能到达，未登录请求得到 401；目前有 state、config 与按需读取完整消息的 message 三个端点。
 
 | 请求 | 作用 |
 |---|---|
 | `GET /__context-builder/state` | `{ ok, version:1, entryId, config, raw, defaults, limits, fields, rules, writable }` —— `config` 与遥测的 `config` 同形，`raw` 是行上的原始覆盖（面板只读它来判断要不要写） |
 | `POST /__context-builder/config` | 体 `{ "patch": { ... } }`，只接受 `enabled / scope / rule / slots / maxChars / maxEntries / snippetChars / wholeChars / wholeSnippetChars / wholeToolResults`；返回 `{ ok:true, config, raw }` 或 `{ ok:false, code, message, field? }`（HTTP 仍为 200；坏 JSON 为 400） |
+| `GET /__context-builder/message?sessionId=<id>&seq=<n>` | 从 `ctx.agents.get(sessionId).session` 读取该事件（先 `eventAt`，缺失时回退 `readEvents(seq, seq+1)`），返回 `{ ok:true, version:1, seq, chars, text }`。`text` 是该消息完整的模型可见文本（`displayText`，不含 reasoning）；`user/message`、`assistant/message`、`tool/result`、`system/message`、`developer/message` 都支持。未知 session / seq / 非消息事件为 404，缺 sessionId 或 seq 非法为 400；与其他控制路由一样受默认登录鉴权保护 |
 
 - 规则一致性：只改 `scope` 不写 `rule` 时把行上的 `rule` 覆盖删掉，让该 scope 的默认规则生效
   （`slot`→`keyword`、`whole`→`all`、`blank` 不跑规则）；`rule: 'blank'` 永不写进行覆盖；

@@ -120,7 +120,7 @@ function call(handler, method, sub, body) {
   return Promise.resolve(promise).then(() => ({ status: res.statusCode, json: res.body ? JSON.parse(res.body) : null }))
 }
 
-function makeHost(initial) {
+function makeHost(initial, agents) {
   const entry = { options: { id: 'context-builder', config: initial } }
   const edits = []
   const editor = {
@@ -133,7 +133,7 @@ function makeHost(initial) {
   }
   const ctx = {
     fiber: { entry },
-    get: (name) => (name === 'configEditor' ? editor : undefined),
+    get: (name) => (name === 'configEditor' ? editor : name === 'agents' ? agents : undefined),
   }
   const warnings = []
   const handler = createControlHandler({
@@ -209,6 +209,59 @@ test('control handler: unknown endpoint is 404', async () => {
   const res = await call(handler, 'GET', '/nope')
   assert.equal(res.status, 404)
   assert.equal(res.json.code, 'not-found')
+})
+
+test('control handler: GET message returns the complete text of a live session message', async () => {
+  const long = '开头' + 'x'.repeat(400) + '结尾'
+  const events = new Map([
+    [7, { type: 'user/message', seq: 7, data: { content: [{ type: 'text', text: '完整用户输入 ' + long }] } }],
+    [8, { type: 'assistant/message', seq: 8, data: { message: { content: [
+      { type: 'reasoning', text: 'HIDDEN-REASONING' },
+      { type: 'text', text: '完整回答 ' + long },
+    ] } } }],
+    [9, { type: 'tool/result', seq: 9, data: { message: { content: [{ type: 'text', text: '工具完整输出 ' + long }] } } }],
+    [10, { type: 'system/message', seq: 10, data: { message: { content: [{ type: 'text', text: 'system full text' }] } } }],
+    [11, { type: 'step/end', seq: 11, data: {} }],
+  ])
+  const session = { eventAt: (seq) => events.get(seq) }
+  const agents = { get: (id) => (id === 'session-1' ? { session } : undefined) }
+  const { handler } = makeHost({}, agents)
+
+  const user = await call(handler, 'GET', '/message?sessionId=session-1&seq=7')
+  assert.equal(user.status, 200)
+  assert.equal(user.json.ok, true)
+  assert.equal(user.json.text, '完整用户输入 ' + long)
+  assert.equal(user.json.chars, user.json.text.length)
+  assert.ok(user.json.text.length > 160, 'the endpoint is not bounded to the preview limit')
+
+  const assistant = await call(handler, 'GET', '/message?sessionId=session-1&seq=8')
+  assert.equal(assistant.status, 200)
+  assert.equal(assistant.json.text, '完整回答 ' + long, 'only model-visible text blocks, never reasoning')
+  const tool = await call(handler, 'GET', '/message?sessionId=session-1&seq=9')
+  assert.equal(tool.json.text, '工具完整输出 ' + long)
+  const system = await call(handler, 'GET', '/message?sessionId=session-1&seq=10')
+  assert.equal(system.json.text, 'system full text')
+
+  // Sessions whose event lookup is log-backed still work.
+  const pageSession = {
+    eventAt: () => undefined,
+    async readEvents(from, to) {
+      assert.equal(from, 20)
+      assert.equal(to, 21)
+      return [{ type: 'assistant/message', seq: 20, data: { message: { content: [{ type: 'text', text: 'from the log page' }] } } }]
+    },
+  }
+  const pageHandler = makeHost({}, { get: (id) => (id === 'session-2' ? { session: pageSession } : undefined) }).handler
+  const paged = await call(pageHandler, 'GET', '/message?sessionId=session-2&seq=20')
+  assert.equal(paged.status, 200)
+  assert.equal(paged.json.text, 'from the log page')
+
+  assert.equal((await call(handler, 'GET', '/message?sessionId=missing&seq=7')).status, 404)
+  assert.equal((await call(handler, 'GET', '/message?sessionId=session-1&seq=999')).status, 404)
+  assert.equal((await call(handler, 'GET', '/message?sessionId=session-1&seq=11')).status, 404, 'non-message events are refused')
+  assert.equal((await call(handler, 'GET', '/message?seq=7')).status, 400)
+  assert.equal((await call(handler, 'GET', '/message?sessionId=session-1&seq=nope')).status, 400)
+  assert.equal((await call(handler, 'GET', '/message?sessionId=session-1&seq=-1')).status, 400)
 })
 
 test('plugin apply registers the control route on webServer (prefix, default auth) and keeps it while disabled', async () => {
