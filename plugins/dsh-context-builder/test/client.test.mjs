@@ -120,6 +120,20 @@ function withAllOpen(component, props) {
   return text(render(component, props))
 }
 
+/** Collect the text of every turn by opening its accordion header in order. */
+function textOfEveryTurn(component, props) {
+  let tree = render(component, props)
+  const parts = [text(tree)]
+  const count = findByClass(tree, 'cb-mgroup-head').length
+  for (let index = 0; index < count; index += 1) {
+    const headers = findByClass(tree, 'cb-mgroup-head')
+    headers[index].props.onClick()
+    tree = render(component, props)
+    parts.push(text(tree))
+  }
+  return parts.join('\n')
+}
+
 /** Press the master unfold button on a tree that rendered with every panel folded. */
 function clickExpandAll(tree) {
   const toggle = findByClass(tree, 'cb-fold-all')[0]
@@ -529,7 +543,8 @@ test('whole scope: a recorded no-op pass is shown as checked, never as "not buil
     slot: null, slots: {}, history: [],
   }
   const props = { useProjection: (key) => (key === 'contextBuilder' ? state : undefined) }
-  const rendered = withAllOpen(body.component, props)
+  withAllOpen(body.component, props)
+  const rendered = textOfEveryTurn(body.component, props)
   for (const needle of [
     '整场重建', '已检查 · 未改写原文', '已检查', '已改写消息', '你的消息',
     '上次检查：改写 0 条 · 保留 3 条 · 省略 0 条', '策略结果与原文相同时不改写任何消息',
@@ -589,7 +604,8 @@ test('whole scope: per-node rewrites stay visible even though no single slot is 
     history: [row(11, 120, 4), row(12, 240, 5), row(13, 360, 6)],
   }
   const props = { useProjection: (key) => (key === 'contextBuilder' ? state : undefined) }
-  const rendered = withAllOpen(body.component, props)
+  withAllOpen(body.component, props)
+  const rendered = textOfEveryTurn(body.component, props)
   for (const needle of [
     '整场重建', '已改写 3 条消息', '已改写消息', '改写记录', '#11 → #13',
     '每根柱子是一条被单独改写的消息', '上次检查：改写 3 条 · 保留 2 条 · 省略 1 条',
@@ -624,7 +640,7 @@ function messageFilter(tree, filter, value) {
   return findByClass(tree, 'cb-mfilter').find(button => button.props['data-filter'] === filter && button.props['data-value'] === value)
 }
 
-test('whole message list: every message kind is a differently coloured card, grouped into collapsible turns', () => {
+test('whole message list: every kind is a coloured card and turns open as a single-open accordion', () => {
   const { registrations } = mount()
   const body = componentFor(registrations, 'sidebar.right.pane.tab', 'dsh-context-builder')
   const fixture = [
@@ -649,17 +665,6 @@ test('whole message list: every message kind is a differently coloured card, gro
   assert.ok(rendered.includes('按类型和处理状态筛选'), 'the hint explains the filters')
 
   let tree = render(body.component, props)
-  const cards = findByClass(tree, 'cb-msg')
-  assert.equal(cards.length, 8, 'one Message card per visible message')
-  const colors = {}
-  for (const card of cards) colors[card.props['data-kind']] = card.props.style['--cb-type']
-  assert.deepEqual(Object.keys(colors).sort(), ['assistant', 'builder', 'developer', 'incoming', 'note', 'system', 'tool', 'user'])
-  assert.equal(new Set(Object.values(colors)).size, 8, 'every message kind has its own colour')
-  assert.ok(text(cards[0]).includes('system rules'), 'a card shows its preview as message text')
-  assert.ok(text(cards[0]).includes('system rules…'), 'a preview shorter than the message ends with an ellipsis')
-  assert.ok(text(cards[2]).includes('assistant answer'))
-  assert.ok(findByClass(cards[2], 'cb-msg-status')[0].props.className.includes('is-kept'), 'the status is a styled badge')
-
   const groups = findByClass(tree, 'cb-mgroup')
   assert.deepEqual(groups.map(group => group.props['data-turn']), [1, 2, 3], 'cards are grouped by turn number')
   assert.ok(text(groups[0]).includes('第 1 轮'))
@@ -669,18 +674,51 @@ test('whole message list: every message kind is a differently coloured card, gro
   assert.ok(text(groups[2]).includes('第 3 轮'))
   assert.ok(text(tree).includes('显示 8 / 8 条'), 'the list states how many messages are shown')
 
-  // A turn header collapses only its own cards.
-  findByClass(tree, 'cb-mgroup-head')[0].props.onClick()
-  tree = render(body.component, props)
-  assert.equal(findByClass(tree, 'cb-mgroup-head')[0].props['aria-expanded'], 'false')
-  assert.equal(findByClass(tree, 'cb-msg').length, 4, 'collapsing turn 1 hides only its four cards')
-  assert.ok(!text(tree).includes('system rules'))
-  assert.ok(!text(tree).includes('assistant answer'), 'the rest of turn 1 is hidden with it')
-  assert.ok(text(tree).includes('injected note'), 'the cards of later turns stay visible')
+  // Accordion: the newest turn is open first and only one turn can be open.
+  let headers = findByClass(tree, 'cb-mgroup-head')
+  assert.deepEqual(headers.map(head => head.props['aria-expanded']), ['false', 'false', 'true'])
+  assert.equal(findByClass(tree, 'cb-msg').length, 1, 'only the newest turn is open by default')
+  assert.ok(text(tree).includes('incoming question'))
+  assert.ok(!text(tree).includes('system rules'), 'closed turns do not render their card bodies')
 
+  const colors = {}
+  for (let turnIndex = 0; turnIndex < 3; turnIndex += 1) {
+    headers = findByClass(tree, 'cb-mgroup-head')
+    if (headers[turnIndex].props['aria-expanded'] !== 'true') headers[turnIndex].props.onClick()
+    tree = render(body.component, props)
+    headers = findByClass(tree, 'cb-mgroup-head')
+    const expectedOpen = [turnIndex === 0, turnIndex === 1, turnIndex === 2].map(String)
+    assert.deepEqual(headers.map(head => head.props['aria-expanded']), expectedOpen, 'opening a turn closes the previous one')
+    const cards = findByClass(tree, 'cb-msg')
+    assert.equal(cards.length, [4, 3, 1][turnIndex], 'the open turn shows its own cards')
+    for (const card of cards) colors[card.props['data-kind']] = card.props.style['--cb-type']
+    if (turnIndex === 0) {
+      assert.ok(text(cards[0]).includes('system rules'), 'a card shows its preview as message text')
+      assert.ok(text(cards[0]).includes('system rules…'), 'a truncated preview ends with an ellipsis')
+      assert.ok(text(cards[2]).includes('assistant answer'))
+      assert.ok(findByClass(cards[2], 'cb-msg-status')[0].props.className.includes('is-kept'), 'the status is a styled badge')
+    }
+    if (turnIndex === 1) {
+      assert.ok(text(tree).includes('injected note'))
+      assert.ok(!text(tree).includes('system rules'), 'the previous turn closed when this one opened')
+    }
+  }
+  assert.deepEqual(Object.keys(colors).sort(), ['assistant', 'builder', 'developer', 'incoming', 'note', 'system', 'tool', 'user'])
+  assert.equal(new Set(Object.values(colors)).size, 8, 'every message kind has its own colour')
+
+  // Clicking the open turn again leaves every turn closed; opening another
+  // still opens only that one.
+  findByClass(tree, 'cb-mgroup-head')[2].props.onClick()
+  tree = render(body.component, props)
+  assert.equal(findByClass(tree, 'cb-msg').length, 0)
+  assert.deepEqual(findByClass(tree, 'cb-mgroup-head').map(head => head.props['aria-expanded']), ['false', 'false', 'false'])
   findByClass(tree, 'cb-mgroup-head')[0].props.onClick()
   tree = render(body.component, props)
-  assert.equal(findByClass(tree, 'cb-msg').length, 8, 'the group expands again')
+  assert.equal(findByClass(tree, 'cb-msg').length, 4)
+  findByClass(tree, 'cb-mgroup-head')[1].props.onClick()
+  tree = render(body.component, props)
+  assert.equal(findByClass(tree, 'cb-msg').length, 3)
+  assert.deepEqual(findByClass(tree, 'cb-mgroup-head').map(head => head.props['aria-expanded']), ['false', 'true', 'false'])
 })
 
 test('whole message list: type and status filters combine, and clearing them restores every turn', () => {
@@ -704,17 +742,21 @@ test('whole message list: type and status filters combine, and clearing them res
   assert.ok(text(messageFilter(tree, 'kind', 'user')).includes('用户（含本轮）'), 'the User filter says it includes the newest prompt')
   messageFilter(tree, 'kind', 'assistant').props.onClick()
   tree = render(body.component, props)
-  assert.equal(findByClass(tree, 'cb-msg').length, 2, 'only assistant messages remain')
+  assert.equal(findByClass(tree, 'cb-mgroup').length, 2, 'only turns with assistant matches remain')
   assert.deepEqual(findByClass(tree, 'cb-mgroup').map(group => group.props['data-turn']), [1, 2], 'empty turns disappear')
   assert.ok(text(tree).includes('显示 2 / 7 条'))
-  assert.ok(text(tree).includes('answer v1') && text(tree).includes('omitted'))
-  assert.ok(!text(tree).includes('first ask'))
   assert.equal(messageFilter(tree, 'kind', 'assistant').props['aria-pressed'], 'true')
   assert.equal(findByClass(tree, 'cb-mclear').length, 1, 'an active filter offers a clear action')
+  assert.equal(findByClass(tree, 'cb-msg').length, 1, 'the accordion opens the newest matching turn (turn 2)')
+  assert.ok(text(tree).includes('omitted'))
+  const assistantText = textOfEveryTurn(body.component, props)
+  assert.ok(assistantText.includes('answer v1') && assistantText.includes('omitted'), 'opening the other matching turn reveals the second assistant')
+  assert.ok(!assistantText.includes('first ask'))
+  tree = render(body.component, props)
 
   messageFilter(tree, 'status', 'rewritten').props.onClick()
   tree = render(body.component, props)
-  assert.equal(findByClass(tree, 'cb-msg').length, 1, 'adding the rewritten status narrows the assistant cards to one')
+  assert.equal(findByClass(tree, 'cb-msg').length, 1, 'adding the rewritten status leaves one assistant card')
   assert.ok(text(tree).includes('answer v1'))
   assert.ok(!text(tree).includes('omitted'))
   assert.deepEqual(findByClass(tree, 'cb-mgroup').map(group => group.props['data-turn']), [1])
@@ -724,20 +766,29 @@ test('whole message list: type and status filters combine, and clearing them res
   // Pressing the active status again switches that dimension back to All.
   messageFilter(tree, 'status', 'rewritten').props.onClick()
   tree = render(body.component, props)
-  assert.equal(findByClass(tree, 'cb-msg').length, 2)
+  assert.deepEqual(findByClass(tree, 'cb-mgroup').map(group => group.props['data-turn']), [1, 2])
+  assert.ok(text(tree).includes('显示 2 / 7 条'))
+  assert.ok(textOfEveryTurn(body.component, props).includes('answer v1'))
+  tree = render(body.component, props)
 
   findByClass(tree, 'cb-mclear')[0].props.onClick()
   tree = render(body.component, props)
-  assert.equal(findByClass(tree, 'cb-msg').length, 7, 'clearing restores every message across all turns')
   assert.equal(findByClass(tree, 'cb-mclear').length, 0)
   assert.deepEqual(findByClass(tree, 'cb-mgroup').map(group => group.props['data-turn']), [1, 2, 3])
+  const allText = textOfEveryTurn(body.component, props)
+  for (const preview of ['system rules', 'first ask', 'answer v1', 'tool out', 'second ask', 'omitted', 'third ask']) {
+    assert.ok(allText.includes(preview), `clearing filters restores ${preview}`)
+  }
+  tree = render(body.component, props)
 
   // "User" covers the whole user side: earlier prompts plus the incoming one.
   messageFilter(tree, 'kind', 'user').props.onClick()
   tree = render(body.component, props)
-  assert.equal(findByClass(tree, 'cb-msg').length, 3, 'the User filter includes both earlier prompts and the incoming one')
-  assert.ok(text(tree).includes('first ask') && text(tree).includes('second ask') && text(tree).includes('third ask'))
   assert.ok(text(tree).includes('显示 3 / 7 条'))
+  const userText = textOfEveryTurn(body.component, props)
+  assert.ok(userText.includes('first ask') && userText.includes('second ask') && userText.includes('third ask'),
+    'the User filter includes both earlier prompts and the incoming one')
+  tree = render(body.component, props)
 
   // The dedicated incoming chip stays available as the narrower shortcut.
   messageFilter(tree, 'kind', 'incoming').props.onClick()
@@ -771,25 +822,37 @@ test('whole message list: long lists arrive in animation-frame batches and keep 
   findByClass(tree, 'cb-sections-toggle')[0].props.onClick()
   tree = render(body.component, props)
 
-  assert.equal(findByClass(tree, 'cb-msg').length, 12, 'the first screenful is rendered synchronously')
-  assert.equal(findByClass(tree, 'cb-mgroup').length, 1, 'a group appears once at least one of its cards is visible')
-  assert.ok(text(tree).includes('15 条消息'), 'the first group reports its full, filtered count')
-  assert.ok(!text(tree).includes('row 16'))
+  assert.equal(findByClass(tree, 'cb-msg').length, 12, 'the first screenful of the open turn is rendered synchronously')
+  assert.equal(findByClass(tree, 'cb-mgroup').length, 2, 'every turn keeps its header even when its body is collapsed')
+  assert.deepEqual(findByClass(tree, 'cb-mgroup-head').map(head => head.props['aria-expanded']), ['false', 'true'],
+    'the newest turn is the single open accordion section')
+  assert.ok(text(findByClass(tree, 'cb-mgroup')[1]).includes('15 条消息'), 'the open group reports its full, filtered count')
+  assert.ok(text(tree).includes('row 16') && text(tree).includes('row 27'))
+  assert.ok(!text(tree).includes('row 28'))
   assert.equal(findByClass(tree, 'cb-messages')[0].props['aria-busy'], 'true')
 
   effectRuns.at(-1)()
   assert.equal(frames.length, 1)
   frames.shift().callback()
   tree = render(body.component, props)
-  assert.equal(findByClass(tree, 'cb-msg').length, 24)
-  assert.equal(findByClass(tree, 'cb-mgroup').length, 2)
-  assert.ok(text(tree).includes('row 24') && !text(tree).includes('row 25'))
+  assert.equal(findByClass(tree, 'cb-msg').length, 15, 'the rest of the open turn arrives')
+  assert.ok(text(tree).includes('row 30'))
+  assert.equal(findByClass(tree, 'cb-messages')[0].props['aria-busy'], undefined)
+  assert.equal(frames.length, 0)
 
+  // Switching to an earlier turn resets the first-screenful paging for it.
+  findByClass(tree, 'cb-mgroup-head')[0].props.onClick()
+  tree = render(body.component, props)
+  assert.equal(findByClass(tree, 'cb-msg').length, 12)
+  assert.deepEqual(findByClass(tree, 'cb-mgroup-head').map(head => head.props['aria-expanded']), ['true', 'false'])
+  assert.ok(text(tree).includes('row 01') && !text(tree).includes('row 13'))
+  assert.equal(findByClass(tree, 'cb-messages')[0].props['aria-busy'], 'true')
   effectRuns.at(-1)()
+  assert.equal(frames.length, 1)
   frames.shift().callback()
   tree = render(body.component, props)
-  assert.equal(findByClass(tree, 'cb-msg').length, 30)
-  assert.ok(text(tree).includes('row 30'))
+  assert.equal(findByClass(tree, 'cb-msg').length, 15)
+  assert.ok(text(tree).includes('row 15') && !text(tree).includes('row 16'))
   assert.equal(findByClass(tree, 'cb-messages')[0].props['aria-busy'], undefined)
   effectRuns.at(-1)()
   assert.equal(frames.length, 0)
@@ -811,7 +874,8 @@ test('whole message list: live rows from the running turn carry the 本轮新增
   withAllOpen(body.component, props)
   let tree = render(body.component, props)
   assert.ok(text(tree).includes('本轮新增'), 'live rows show a dedicated status badge')
-  assert.equal(findByClass(tree, 'cb-msg').length, 6)
+  assert.equal(findByClass(tree, 'cb-msg').length, 4, 'the newest turn is open; the older turn stays collapsed')
+  assert.equal(findByClass(tree, 'cb-mgroup').length, 2)
   const liveChip = messageFilter(tree, 'status', 'live')
   assert.ok(liveChip, 'the status filter includes the live status')
   liveChip.props.onClick()

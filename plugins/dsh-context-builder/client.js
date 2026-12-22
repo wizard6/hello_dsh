@@ -82,7 +82,7 @@ window.__ModuleLoader__.load({
       'whole.hint.rewritten': '整场重建只替换需要改写的消息，其余消息保持不动。每条被改写的消息仍是原来的角色，留在原来的位置。',
       'whole.messages.title': '模型看到的全部消息',
       'whole.messages.count': '{n} 条消息',
-      'whole.messages.hint': '按轮次分组，实时列出模型在当前上下文中能看到的每条消息：正文按 Markdown、代码块与 JSON 渲染；本轮调用中新产生的助手消息、工具结果和运行时注入会直接出现在所属轮次里，不用等下一次输入。不同颜色区分消息类型，可再按类型和处理状态筛选。卡片先显示开头预览，被截断的正文可点「展开全文」从宿主读取完整原文。',
+      'whole.messages.hint': '按轮次分组为单开手风琴（默认展开最新一轮，点开其他轮会收起当前轮），实时列出模型在当前上下文中能看到的每条消息：正文按 Markdown、代码块与 JSON 渲染；本轮调用中新产生的助手消息、工具结果和运行时注入会直接出现在所属轮次里，不用等下一次输入。不同颜色区分消息类型，可再按类型和处理状态筛选。卡片先显示开头预览，被截断的正文可点「展开全文」从宿主读取完整原文。',
       'whole.messages.legacy': '这条检查记录来自旧版本，没有消息明细；下一次发消息后会列出全部消息。',
       'whole.messages.turn': '第 {n} 轮',
       'whole.messages.turn.other': '其他消息',
@@ -257,7 +257,7 @@ window.__ModuleLoader__.load({
       'whole.hint.rewritten': 'The whole rebuild replaces only the messages whose text needs to change. Every rewritten message keeps its original role and position.',
       'whole.messages.title': 'Every message the model saw',
       'whole.messages.count': '{n} messages',
-      'whole.messages.hint': 'Message cards grouped by turn, updating live with every message the model can see. Bodies render Markdown, code blocks and JSON; assistant messages, tool results and runtime injections produced during this turn appear in its group without waiting for the next input. Each type has its own colour; filter further by type and by what the strategy did to it. Cards show a short preview first; truncated text can load its complete original from the host with “Show full text”.',
+      'whole.messages.hint': 'Message cards grouped by turn as a single-open accordion (the newest turn is open by default; opening another closes the current one), updating live with every message the model can see. Bodies render Markdown, code blocks and JSON; assistant messages, tool results and runtime injections produced during this turn appear in its group without waiting for the next input. Each type has its own colour; filter further by type and by what the strategy did to it. Cards show a short preview first; truncated text can load its complete original from the host with “Show full text”.',
       'whole.messages.legacy': 'This check record came from an older version and has no message details; the next message will show the full list.',
       'whole.messages.turn': 'Turn {n}',
       'whole.messages.turn.other': 'Other messages',
@@ -500,6 +500,8 @@ window.__ModuleLoader__.load({
 .cb-mgroups{display:flex;flex-direction:column;gap:9px}
 .cb-mgroup{overflow:hidden;border:1px solid var(--cb-track);border-radius:9px;
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 52%, transparent)}
+.cb-mgroup.is-open{border-color:color-mix(in srgb,var(--cb-blue) 48%,var(--cb-track))}
+.cb-mgroup.is-open>.cb-mgroup-head{background:color-mix(in srgb,var(--cb-blue) 14%, transparent)}
 .cb-mgroup-head{display:flex;align-items:center;gap:7px;width:100%;padding:6px 9px;border:0;font:inherit;text-align:left;
   background:color-mix(in srgb,var(--cb-blue) 8%, transparent);color:var(--dsw-alias-label-secondary);cursor:pointer}
 .cb-mgroup-head:hover{background:color-mix(in srgb,var(--cb-blue) 14%, transparent)}
@@ -1414,7 +1416,9 @@ window.__ModuleLoader__.load({
       const rows = buildWholeMessageRows(props.messages, tr)
       const [kindFilter, setKindFilter] = React.useState('all')
       const [statusFilter, setStatusFilter] = React.useState('all')
-      const [collapsed, setCollapsed] = React.useState({})
+      // undefined = follow the newest visible turn; null = user collapsed all;
+      // a number = the one turn the user explicitly has open.
+      const [openTurn, setOpenTurn] = React.useState(undefined)
       const [limit, setLimit] = React.useState(SECTION_BATCH)
       const [expandedMessages, setExpandedMessages] = React.useState({})
       const [fullMessages, setFullMessages] = React.useState({})
@@ -1457,12 +1461,31 @@ window.__ModuleLoader__.load({
         ? (kindCounts.user || 0) + (kindCounts.incoming || 0)
         : (kindCounts[type] || 0)
 
+      const groups = []
+      const groupAt = new Map()
+      for (const row of filtered) {
+        let group = groupAt.get(row.turn)
+        if (group === undefined) {
+          group = { turn: row.turn, rows: [] }
+          groupAt.set(row.turn, group)
+          groups.push(group)
+        }
+        group.rows.push(row)
+      }
+      const latestTurn = groups.length > 0 ? groups[groups.length - 1].turn : null
+      const chosenOpenTurn = typeof openTurn === 'number' && groups.some(group => group.turn === openTurn)
+        ? openTurn
+        : null
+      const activeTurn = openTurn === null ? null : (chosenOpenTurn !== null ? chosenOpenTurn : latestTurn)
+      const openGroup = activeTurn === null ? null : groups.find(group => group.turn === activeTurn) || null
+      const openCount = openGroup === null ? 0 : openGroup.rows.length
+
       useEffect(() => {
-        if (limit >= filtered.length) return undefined
+        if (limit >= openCount) return undefined
         if (typeof requestAnimationFrame !== 'function' && typeof setTimeout !== 'function') return undefined
         let cancelled = false
         const advance = () => {
-          if (!cancelled) setLimit(current => Math.min(filtered.length, current + SECTION_BATCH))
+          if (!cancelled) setLimit(current => Math.min(openCount, current + SECTION_BATCH))
         }
         const byFrame = typeof requestAnimationFrame === 'function'
         const handle = byFrame ? requestAnimationFrame(advance) : setTimeout(advance, 0)
@@ -1472,7 +1495,7 @@ window.__ModuleLoader__.load({
             if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(handle)
           } else if (typeof clearTimeout === 'function') clearTimeout(handle)
         }
-      }, [limit, filtered.length])
+      }, [limit, openCount])
 
       const resetPaging = () => setLimit(SECTION_BATCH)
       const pickKind = (id) => {
@@ -1489,8 +1512,8 @@ window.__ModuleLoader__.load({
         resetPaging()
       }
       const toggleGroup = (turn) => {
-        const key = String(turn)
-        setCollapsed(previous => Object.assign({}, previous, { [key]: previous[key] !== true }))
+        setOpenTurn(activeTurn === turn ? null : turn)
+        resetPaging()
       }
       const loadFullMessage = (row) => {
         if (row.seq === null) return
@@ -1597,29 +1620,19 @@ window.__ModuleLoader__.load({
         )
       )
 
-      const visible = filtered.slice(0, Math.min(limit, filtered.length))
-      const visibleKeys = new Set(visible.map(row => row.key))
-      const groups = []
-      const groupAt = new Map()
-      for (const row of filtered) {
-        let group = groupAt.get(row.turn)
-        if (group === undefined) {
-          group = { turn: row.turn, rows: [] }
-          groupAt.set(row.turn, group)
-          groups.push(group)
-        }
-        group.rows.push(row)
-      }
+      const visible = openGroup === null ? [] : openGroup.rows.slice(0, Math.min(limit, openGroup.rows.length))
 
       const groupNodes = []
       for (const group of groups) {
-        const groupVisible = group.rows.filter(row => visibleKeys.has(row.key))
-        if (groupVisible.length === 0) continue
         const turnKey = String(group.turn)
-        const open = collapsed[turnKey] !== true
+        const open = activeTurn !== null && group.turn === activeTurn
+        const groupVisible = open ? visible : []
         const title = group.turn === null ? tr('whole.messages.turn.other') : tr('whole.messages.turn', { n: group.turn })
         const bodyId = 'cb-msg-' + (props.idPrefix || 'whole') + '-turn-' + turnKey
-        groupNodes.push(h('section', { className: 'cb-mgroup', key: 'turn:' + turnKey, 'data-turn': group.turn },
+        groupNodes.push(h('section', {
+          className: 'cb-mgroup' + (open ? ' is-open' : ''),
+          key: 'turn:' + turnKey, 'data-turn': group.turn,
+        },
           h('button', {
             type: 'button', className: 'cb-mgroup-head',
             'aria-expanded': open ? 'true' : 'false', 'aria-controls': bodyId,
@@ -1654,7 +1667,7 @@ window.__ModuleLoader__.load({
       }
       return h('div', {
         className: 'cb-messages',
-        'aria-busy': visible.length < filtered.length ? 'true' : undefined,
+        'aria-busy': visible.length < openCount ? 'true' : undefined,
       }, children)
     }
 

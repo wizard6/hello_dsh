@@ -1,4 +1,4 @@
-# dsh-context-builder 0.5.8
+# dsh-context-builder 0.5.9
 
 一个可插拔的**上下文构建器**：每条用户输入进入步骤前，按可扩展的**来源**与**规则**现场构建一份上下文。
 右侧栏的「上下文构建器」面板里可以直接切换写入方式、开关总开关、调字数/段数预算，并写回本 profile 的配置。
@@ -158,6 +158,7 @@ system prompt / developer 工具定义          ← 永远不动
 - **消息卡片的显示**（0.5.5）：面板的「模型看到的全部消息」把清单渲染成 Message 格式的卡片：左边线和字首标记 + 角色名按消息类型着色（`system` 紫、`developer` 粉、`user` 蓝、`assistant` 绿、`tool` 琥珀、`note` 青、`incoming` 玫红、`builder` 灰，未知类型有中性回退色），头部还有状态徽标、事件号与字数，正文保持原文换行；`chars` 比 `preview` 长时预览末尾有省略号，提示正文还没显示完。卡片按 `turn` 分到「第 N 轮」组，每轮标题可折叠；旧检查记录没有 `turn` 时按人类输入 / incoming 消息边界回退成 1、2、3… 组。可按「类型」和「状态」两个维度筛选，两个维度取交集，各自的数量按另一个维度的筛选结果联动；显示「显示 x / y 条」、无结果说明和「清除筛选」按钮。类型筛选里的「用户（含本轮）」把历史用户消息和本轮 `incoming` 一起显示，另有「本轮输入」作为只筛当前输入的快捷项。筛选按钮有 24px 的点击高度、`aria-pressed` 和带「类型 / 状态」前缀的可访问名称。列表仍按 12 条一批在动画帧里渐进渲染，组标题的条数是筛选后的完整条数。
 - **正文的内容感知渲染**（0.5.7）：卡片正文不再直接铺原始 Markdown。`assistant` 等文本按安全 Markdown 子集渲染（标题、加粗 / 斜体 / 删除线、行内代码、列表、引用、分隔线、链接），围栏代码块渲染成独立的等宽代码框；形如对象 / 数组的 JSON 预览（`chars` 比 `preview` 长或改写到一半也可）会 pretty-print 并做键 / 字符串 / 数字 / 字面量着色，解析不了的截断 JSON 退回代码框源码。`<system-reminder>`、`<path>` 之类的字面标签只做低对比度 code 样式，**不会**当 HTML 执行；只有 `http(s)` URL 会变成带 `target="_blank" rel="noreferrer noopener"` 的链接。全部节点都是 React 文本 / 元素，没有 `innerHTML`；截断的 Markdown / 代码围栏也能降级显示，不会吞文字。
 - **按需展开全文**（0.5.8）：投影里的 `preview` 仍保持 160 字的紧凑上限，检查记录不复制全文；被截断的卡片（`chars > preview.length` 且有 `seq`）底部出现「展开全文（共 N 字）」。点击后 Panel 调 `GET /__context-builder/message?sessionId=…&seq=…`，Host 从当前 live session 的该消息事件取完整 `displayText` 并返回 `{ ok:true, version:1, seq, chars, text }`；拿到后整条正文按同一套 Markdown / JSON / 代码块渲染器展示，可「收起全文」回到预览，成功结果按行缓存。请求中显示加载态；失败显示错误文字和「重试」。只读取模型可见文本（不含 reasoning 等非文本块），也不改变真实上下文。下一次整场检查/换会话时组件重建，展开状态重置。
+- **轮次手风琴**（0.5.9）：各轮次是**单开手风琴**而不是各自独立展开——默认只展开最新一轮（有筛选时跟随最新一个匹配轮），点开另一轮会自动收起当前轮，再点已展开的轮可全部收起。打开一轮后只渲染这一轮的卡片，并仍按该轮的行数分批渐进渲染；其余轮的标题、筛选后的条数、`aria-expanded` 始终可见。筛选掉当前展开轮时会落到最新的匹配轮；不会改动类型 / 状态筛选或展开全文的状态。
 - 写入实现：`lib/surface.js` 的 `wholeTarget()` 把当前节点解释为带角色的目标，`planWhole()` 用 `buildContext()` 返回的 `pieces`（只含当前 seq 的可写文本项）比对 standing text 并生成清单；`lib/writer.js` 的 `writeWhole()` 逐个 `append`。`lib/rules/all.js` 是 `all` 策略。
 - 旧的单槽位逻辑（`findOwnNodes` / `retireStale` / digest 跳过）仍在，`scope: slot` 时用。
 - `scope: multi` 走同一条 `agent/pre-step`，只是把构建委托给 `lib/multi.js`。
@@ -209,7 +210,7 @@ node test/client.test.mjs
 $env:ELECTRON_RUN_AS_NODE='1'; & "C:\Users\shado\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe" test/session.test.mjs
 ```
 
-四个文件目前共 **93** 项：`pure.test.mjs` 21 项（配置、规则、渲染、遥测的纯函数，含本轮实时追加）、`control.test.mjs` 14 项（路由校验、控制处理器、完整消息读取、注册）、`client.test.mjs` 26 项（面板渲染、多槽位编辑器、按轮次分组 / 筛选的消息列表、「本轮新增」状态、Markdown / JSON / 代码块渲染，以及展开全文的加载 / 缓存 / 重试）、`session.test.mjs` 32 项（对真实 DSH Session 的端到端写入，含多槽位、角色保持、默认全保留恒等、旧快照兼容、逐消息轮次归属与行内实时更新）。
+四个文件目前共 **93** 项：`pure.test.mjs` 21 项（配置、规则、渲染、遥测的纯函数，含本轮实时追加）、`control.test.mjs` 14 项（路由校验、控制处理器、完整消息读取、注册）、`client.test.mjs` 26 项（面板渲染、多槽位编辑器、单开手风琴的轮次分组 / 筛选消息列表、「本轮新增」状态、Markdown / JSON / 代码块渲染，以及展开全文的加载 / 缓存 / 重试）、`session.test.mjs` 32 项（对真实 DSH Session 的端到端写入，含多槽位、角色保持、默认全保留恒等、旧快照兼容、逐消息轮次归属与行内实时更新）。
 `session.test.mjs` 必须在 DSH 的 Electron 运行时里跑，并依赖已安装的 `@deepseek-ai/dsh-*` 包；其余三个在普通 Node 下即可。`node --test` 在受限环境里可能因无法派生子进程而报 `EPERM`，直接 `node test/<文件>.mjs` 等效。
 
 `test/client.test.mjs` 用桩 React 把 `client.js` 的组件当普通函数调用，覆盖三种投影状态（无投影 / 空槽 / 有数据）、
@@ -238,7 +239,7 @@ tab 类型与四个 seat 的注册、header 按钮的开合逻辑，以及多槽
 | ↳ `blank` 时 |  | 圆环显示「— / 已清空」+ 一行解释；字数写成「共 N 字」（无预算分母）；模式徽标是「已清空重建」；配置区只列「写入方式 = 空白重建 / 交给模型 = 只有你的新消息 / 从哪里找 = 不读任何来源」，不显示字数上限、最多几段 |
 | 这次给了模型什么 | `slot.sections[]` | 每段的 `name`（如「用户 #15」「工具结果 pwsh」）、字符数、原文预览。默认折叠，标题行仍显示段数 |
 | ↳ `multi` 时 | `slots` | 上面两行换成「生效中的槽位」面板：按配置顺序每个槽位一张卡片（标题 + id、内容指纹、原地替换 / 新写入、字数 / 该槽位预算、顶替了第几号事件或首次写入、该槽位的片段列表）；还没构建过的槽位显示「等待首次构建」。圆环、构建记录和配置区也跟着变，详见下文 |
-| ↳ `whole` 时 | `wholeChecks` / `wholeRewrites` / `lastWhole` | 整场重建没有单一快照：`slot` 为 `null` 不再代表“没运行”。面板单独显示「整场重建」概览和每次检查的改写/保留/省略计数；零改写时标题行是「已检查 · 未改写原文」，有改写时是「已改写 N 条消息」，并在「改写记录」里逐条列出被改写的消息。`wholeChecks` 来自每次整场检查写入的 `plugin:context-builder/check` 可忽略记录，`wholeRewrites` 累计实际变更的消息数（截短、改写或替换为省略占位，包括工具结果）。`lastWhole.messages` 是本次全部模型可见消息的清单（含 `preview` / `chars` / 角色 / 状态 / 轮次），「模型看到的全部消息」折叠块即使零改写也完整列出所有行：彩色 Message 卡片、可折叠的轮次分组、类型 / 状态筛选 |
+| ↳ `whole` 时 | `wholeChecks` / `wholeRewrites` / `lastWhole` | 整场重建没有单一快照：`slot` 为 `null` 不再代表“没运行”。面板单独显示「整场重建」概览和每次检查的改写/保留/省略计数；零改写时标题行是「已检查 · 未改写原文」，有改写时是「已改写 N 条消息」，并在「改写记录」里逐条列出被改写的消息。`wholeChecks` 来自每次整场检查写入的 `plugin:context-builder/check` 可忽略记录，`wholeRewrites` 累计实际变更的消息数（截短、改写或替换为省略占位，包括工具结果）。`lastWhole.messages` 是本次全部模型可见消息的清单（含 `preview` / `chars` / 角色 / 状态 / 轮次），「模型看到的全部消息」折叠块即使零改写也完整列出所有行：彩色 Message 卡片、单开手风琴的轮次分组、类型 / 状态筛选 |
 | 构建记录 | `history[]` | 最近 24 次构建的柱状条（橙 = 替换，蓝 = 新写入，最右高亮为当前） |
 | 当前设置 | `config` | 怎么挑（规则）、从哪里找（来源）、字数上限、最多几段、每段最多几字 |
 
