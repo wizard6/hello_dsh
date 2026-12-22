@@ -550,7 +550,7 @@ test('whole scope: a recorded no-op pass is shown as checked, never as "not buil
     '上次检查：改写 0 条 · 保留 3 条 · 省略 0 条', '策略结果与原文相同时不改写任何消息',
     '模型看到的全部消息', '5 条消息', '策略结果与原文相同时',
     // Every message is listed even though nothing was rewritten.
-    '系统消息 · 未参与改写', '用户 · 保留原文', '助手 · 保留原文', '工具结果 · 保留原文', '本轮输入 · 新增',
+    '系统消息 · 未参与改写', '用户 · 保留原文', '助手 · 保留原文', '工具结果 · 保留原文', '本轮用户输入 · 新增',
     'You are a coding agent.', 'earlier user question', 'earlier assistant answer', 'command output', 'test',
   ]) {
     assert.ok(rendered.includes(needle), `expected "${needle}" in the no-op whole view`)
@@ -612,7 +612,7 @@ test('whole scope: per-node rewrites stay visible even though no single slot is 
     '整场重建只替换需要改写的消息',
     '模型看到的全部消息', '6 条消息',
     '系统消息 · 未参与改写', '用户 · 已改写', '助手 · 已省略', '工具结果 · 已改写',
-    '助手 · 保留原文', '本轮输入 · 新增', 'system rules', 'short…', 'output…', 'answer ok', 'next q',
+    '助手 · 保留原文', '本轮用户输入 · 新增', 'system rules', 'short…', 'output…', 'answer ok', 'next q',
   ]) {
     assert.ok(rendered.includes(needle), `expected "${needle}" in the per-node whole view`)
   }

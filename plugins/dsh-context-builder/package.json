@@ -1,6 +1,6 @@
 {
   "name": "dsh-context-builder",
-  "version": "0.5.9",
+  "version": "0.5.10",
   "private": true,
   "description": "Pluggable context builder: rebuilds the model-visible context for every human input from extensible sources and rules (whole-surface rebuild node by node, blank rebuild, a single replaceable slot, or several independent named slots). The sidebar panel shows telemetry and can switch write modes and tune settings in place.",
   "type": "module",
